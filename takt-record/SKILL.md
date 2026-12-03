@@ -174,6 +174,18 @@ The rendered video goes to `~/Movies/Takt/<repo>/<pr-N title or branch>/export-<
 Takt writes it to `~/Movies/Takt/<project name>/` and `send` moves it there, so each repo's videos sit apart from
 other projects'. A render started from Takt's own Render tab stays in Takt's folder.
 
+## Whose Claude usage
+
+The scripts make no Claude call: the narration is macOS `say`, the checks are browser reads. The usage of a take is the
+usage of the agent session that runs `takt-record`. So run that session on the account the recording should bill to:
+
+- **In a terminal:** start it with that account's alias. For work, `claude-work` (`CLAUDE_CONFIG_DIR=~/.claude-work`), not
+  `claude`.
+- **In a Takt terminal or Takt's own sessions:** Takt starts `claude` with the account folder set in Takt's Settings →
+  Claude → Account folder. Set it to `~/.claude-work` for work. It applies from the next session start.
+
+Takt reads transcripts from that same folder, so a session on the work account shows up in Takt under the work account.
+
 ## Needs
 
 Node 22+, ffmpeg (`brew install ffmpeg`), a Chromium in Playwright's cache (`npx playwright install chromium`, or
