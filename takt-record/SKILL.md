@@ -1,6 +1,6 @@
 ---
 name: takt-record
-description: Records a narrated, checked video of a web app working (first as it was before the change, then with it), then hands it to Takt (the user's video editor) to title, tighten and render, so the user can verify the work by watching it. Use when the user asks for a video, recording, walkthrough, demo or "show me it working" of a change, PR or feature in a browser, says "record your browser", "verify in Takt" or "QA video", or when they review your notes on such a video in Takt.
+description: Records a narrated, checked video of a web app working (first as it was before the change, then with it), then hands it to Takt (the user's video editor) to title, tighten and render, so the user can verify the work by watching it. Use when the user asks for a video, recording, walkthrough, demo or "show me it working" of a change, PR or feature in a browser, says "record your browser", "verify in Takt" or "QA video", or when they review your notes on such a video in Takt. For a video of one feature for a client, in the user's own voice, use takt-record-for-clients.
 ---
 
 # Takt record
@@ -94,7 +94,11 @@ Run it from the repo of the change: the bundle and the Takt project are named af
 - `hide` (`visibility: hidden`) and `redact` (blurred) take CSS selectors. Laravel Debugbar and Symfony's toolbar are
   hidden already; error overlays are not, since they are findings.
 - Optional: `viewport` (`[1600, 900]` default, any 16:9), `voice` (a `say -v '?'` name), `rate` (185 words a minute),
-  `narrate: false`, `insecure: true` (an untrusted local HTTPS certificate), `project` (the Takt project's name).
+  `narrate: false`, `voiceClips` (a folder of `voice-<n>.wav`, one per beat numbered through both sections, spoken
+  elsewhere, such as a cloned voice in Takt; they time the beats instead of `say`; `voiceName` labels them),
+  `audience: "client"` (for someone outside the team: no title card, section labels or end card in Takt, only the
+  check callouts; see takt-record-for-clients), `insecure: true` (an untrusted local HTTPS certificate), `project`
+  (the Takt project's name).
 - A beat: `say` (one line), `do` (actions, in order), `check` (claims), `holdMs` (extra time on screen after).
 - `{run}` anywhere in the take becomes a stamp new to each run, for a value the app refuses twice: a sign-up's
   `"ash+{run}@example.com"`. Rehearsal is a run too, so without it the real take finds the email taken. A sign-up is
