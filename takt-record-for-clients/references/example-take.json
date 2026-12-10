@@ -1,0 +1,438 @@
+{
+  "title": "Parts now start from the Triton catalog, sets included",
+  "project": "Triton: parts catalog (client)",
+  "audience": "client",
+  "url": "https://demo.triton-dms-feature-parts-catalog-entry.test/login",
+  "insecure": true,
+  "voiceClips": "/absolute/path/to/voice",
+  "voiceName": "Me (Takt)",
+  "setup": [
+    {
+      "click": "text=System Admin"
+    },
+    {
+      "waitForUrl": "/dashboard"
+    },
+    {
+      "goto": "https://platform.triton-dms-feature-parts-catalog-entry.test/login"
+    },
+    {
+      "click": "text=System Admin"
+    },
+    {
+      "waitForUrl": "/platform/"
+    },
+    {
+      "goto": "https://platform.triton-dms-feature-parts-catalog-entry.test/platform/catalog/parts/show/38"
+    },
+    {
+      "waitFor": "text=Add set"
+    }
+  ],
+  "before": {
+    "skip": "This video shows the new parts catalog."
+  },
+  "beats": [
+    {
+      "say": "On Platform, Triton staff can now add set variants to a catalog part. Here, a set of four spark plugs, with its own list price.",
+      "do": [
+        {
+          "click": "text=Add set",
+          "at": "add set variants"
+        },
+        {
+          "type": "label=Suffix",
+          "text": "-4"
+        },
+        {
+          "type": "label=Pieces in the set",
+          "text": "4",
+          "at": "set of four"
+        },
+        {
+          "type": "label=List price",
+          "text": "30.00",
+          "at": "list price"
+        },
+        {
+          "click": "text=Add"
+        }
+      ],
+      "check": [
+        {
+          "see": "text=0000-400-7011-4",
+          "label": "Set of 4 added to the catalog part"
+        },
+        {
+          "see": "text=/List price \\$30\\.00/",
+          "label": "The set has its own list price"
+        }
+      ]
+    },
+    {
+      "say": "On the dealer's new part form, typing the part number finds it in the Triton catalog, with its set of four listed right under it.",
+      "do": [
+        {
+          "goto": "https://demo.triton-dms-feature-parts-catalog-entry.test/s/2/products/parts/create-part"
+        },
+        {
+          "type": "label=Find it in the Triton catalog",
+          "text": "0000-400",
+          "at": "part number"
+        },
+        {
+          "waitFor": "text=Use this part"
+        }
+      ],
+      "check": [
+        {
+          "see": "text=Spark Plug",
+          "label": "Catalog part found by its number"
+        },
+        {
+          "see": "text=0000-400-7011-4",
+          "label": "Its set of 4 listed under it"
+        }
+      ]
+    },
+    {
+      "say": "Use this part fills in the form. The name, the description, the cost and price, and the set of four at its own price.",
+      "do": [
+        {
+          "click": "text=Use this part",
+          "at": "Use this part"
+        },
+        {
+          "waitFor": "label=Suffix"
+        },
+        {
+          "scroll": "label=Suffix",
+          "at": "set of four"
+        }
+      ],
+      "check": [
+        {
+          "value": "label=Name",
+          "is": "Spark Plug",
+          "label": "Name filled from the catalog"
+        },
+        {
+          "value": "label=Suffix",
+          "is": "-4",
+          "label": "Set of 4 added to the form"
+        }
+      ]
+    },
+    {
+      "say": "The dealer picks a bin, and types how many they have on hand.",
+      "do": [
+        {
+          "click": "text=Add another location"
+        },
+        {
+          "type": "label=Location",
+          "text": "Main",
+          "at": "picks a bin"
+        },
+        {
+          "waitFor": "text=Main Warehouse"
+        },
+        {
+          "click": "text=Main Warehouse"
+        },
+        {
+          "type": "label=Bin",
+          "text": "1"
+        },
+        {
+          "waitFor": "text=MW-SeParts-B1"
+        },
+        {
+          "click": "text=MW-SeParts-B1"
+        },
+        {
+          "type": "label=Starting quantity",
+          "text": "12",
+          "at": "on hand"
+        },
+        {
+          "type": "label=Parts Warranty",
+          "text": "90"
+        },
+        {
+          "type": "label=Labor Warranty",
+          "text": "30"
+        }
+      ],
+      "check": [
+        {
+          "value": "label=Starting quantity",
+          "is": "12",
+          "label": "Starting quantity entered"
+        }
+      ]
+    },
+    {
+      "say": "One save creates the part, linked to the Triton catalog, with its stock and its set of four.",
+      "do": [
+        {
+          "click": "text=Create",
+          "at": "One save"
+        },
+        {
+          "waitForUrl": "/products/parts/"
+        }
+      ],
+      "holdMs": 1000,
+      "check": [
+        {
+          "see": "text=/12 on hand/",
+          "label": "Part saved with 12 on hand"
+        },
+        {
+          "see": "text=0000-400-7011-4",
+          "label": "Its set of 4 saved with it"
+        }
+      ]
+    },
+    {
+      "say": "If the catalog doesn't have the part, the dealer fills it in by hand, the same as before.",
+      "do": [
+        {
+          "goto": "/s/2/products/parts/create-part"
+        },
+        {
+          "type": "label=Find it in the Triton catalog",
+          "text": "ZZ-NOT-IN-CATALOG"
+        }
+      ],
+      "check": [
+        {
+          "see": "text=No catalog part matches. Fill in the part below.",
+          "label": "No catalog match"
+        },
+        {
+          "see": "label=Name",
+          "label": "Part filled in by hand"
+        }
+      ]
+    },
+    {
+      "say": "Renaming a catalog part asks the dealer why, so Triton knows what changed and the reason behind it.",
+      "do": [
+        {
+          "goto": "/s/2/products/parts/2"
+        },
+        {
+          "waitFor": "button[aria-label=\"More actions\"]"
+        },
+        {
+          "click": "button[aria-label=\"More actions\"]"
+        },
+        {
+          "click": "text=Edit"
+        },
+        {
+          "type": "label=Name",
+          "text": "Air filter for MS 170 and 180",
+          "clear": true,
+          "at": "Renaming"
+        },
+        {
+          "type": "label=Why are you changing the catalog name or description?",
+          "text": "Our counter staff search by model.",
+          "at": "why"
+        }
+      ],
+      "check": [
+        {
+          "see": "label=Why are you changing the catalog name or description?",
+          "label": "Reason asked for the new name"
+        }
+      ]
+    },
+    {
+      "say": "Saving makes it the dealer's own version, and Triton gets a copy to review.",
+      "do": [
+        {
+          "click": "text=Update",
+          "at": "Saving"
+        }
+      ],
+      "check": [
+        {
+          "see": "text=Your own version",
+          "label": "Part is now the dealer's own version"
+        },
+        {
+          "see": "text=/Reason: Our counter staff search by model/",
+          "label": "Their reason is kept"
+        }
+      ]
+    },
+    {
+      "say": "When Triton changes a catalog part, the dealer is offered the update. Their part stays the same until they take it.",
+      "do": [
+        {
+          "goto": "/s/2/products/parts/1"
+        },
+        {
+          "waitFor": "text=Catalog update available"
+        },
+        {
+          "click": "text=Use catalog version",
+          "at": "take it"
+        }
+      ],
+      "check": [
+        {
+          "see": "text=Catalog name and description taken",
+          "label": "Update taken"
+        },
+        {
+          "see": "text=/Air Filter HD2, MS 261 and 362/",
+          "label": "Part now has Triton's new name"
+        }
+      ]
+    },
+    {
+      "say": "Catalog updates lists every part with an update waiting, so the dealer can take them all at once.",
+      "do": [
+        {
+          "goto": "/s/2/products/parts/catalog-updates"
+        },
+        {
+          "waitFor": "text=/interim number/"
+        },
+        {
+          "click": "thead input[type=checkbox]"
+        },
+        {
+          "click": "text=Take 1 catalog update",
+          "at": "all at once"
+        }
+      ],
+      "check": [
+        {
+          "see": "text=No catalog updates",
+          "label": "No updates left waiting"
+        }
+      ]
+    },
+    {
+      "say": "On Platform, Catalog review lists the parts dealers have changed or made by hand.",
+      "do": [
+        {
+          "goto": "https://platform.triton-dms-feature-parts-catalog-entry.test/platform/catalog/review"
+        },
+        {
+          "waitFor": "text=Air filter for MS 170 and 180"
+        }
+      ],
+      "check": [
+        {
+          "see": "text=Air filter for MS 170 and 180",
+          "label": "Dealer's edit waiting for review"
+        }
+      ]
+    },
+    {
+      "say": "Open one to see their reason and what changed. Only shared fields come across, never cost or stock.",
+      "do": [
+        {
+          "click": "button[aria-label=\"Row actions\"]"
+        },
+        {
+          "click": "text=Review",
+          "at": "Open one"
+        }
+      ],
+      "check": [
+        {
+          "see": "text=Our counter staff search by model.",
+          "label": "Dealer's reason shown to Triton"
+        },
+        {
+          "see": "text=/Description \u00b7 changed/",
+          "label": "Changed field marked"
+        }
+      ]
+    },
+    {
+      "say": "Triton staff can also create a catalog part by hand. Pick the brand, then type the part number and a description.",
+      "do": [
+        {
+          "goto": "https://platform.triton-dms-feature-parts-catalog-entry.test/platform/catalog/parts"
+        },
+        {
+          "click": "text=New catalog part",
+          "at": "create a catalog part"
+        },
+        {
+          "click": "[role=dialog] [name=catalog_manufacturer_id]",
+          "at": "Pick the brand"
+        },
+        {
+          "type": "[role=dialog] [name=catalog_manufacturer_id]",
+          "text": "Stihl"
+        },
+        {
+          "waitFor": "[role=option]"
+        },
+        {
+          "wait": 800
+        },
+        {
+          "click": "[role=option]"
+        },
+        {
+          "wait": 400
+        },
+        {
+          "type": "label=Part number",
+          "text": "TRI-{run}",
+          "at": "part number"
+        },
+        {
+          "type": "label=Description",
+          "text": "Spark plug for demo saws",
+          "at": "description"
+        }
+      ],
+      "check": [
+        {
+          "value": "label=Part number",
+          "has": "TRI-",
+          "label": "Part number typed"
+        }
+      ]
+    },
+    {
+      "say": "Saving it publishes the list price to every dealer with access to that brand.",
+      "do": [
+        {
+          "type": "label=List price",
+          "text": "12.50",
+          "at": "list price"
+        },
+        {
+          "click": "text=Add"
+        },
+        {
+          "waitForUrl": "/platform/catalog/parts/show/"
+        }
+      ],
+      "check": [
+        {
+          "see": "text=/TRI-/",
+          "label": "New catalog part saved"
+        },
+        {
+          "see": "text=/\\$12\\.50/",
+          "label": "Its list price is published"
+        }
+      ],
+      "holdMs": 3000
+    }
+  ]
+}

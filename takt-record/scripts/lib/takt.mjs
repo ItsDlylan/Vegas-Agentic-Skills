@@ -235,7 +235,10 @@ async function handOff(bundle, events, window, name, { render, tighten = true, l
   const git = events.git
   const checks = beats.flatMap((b) => b.checks)
   const passed = checks.filter((c) => c.pass).length
-  const graphics = [
+  // A client video keeps the check callouts and drops what is for developers: the title card with the branch and
+  // commit, which code is on screen, and the end card's tally.
+  const client = events.audience === 'client'
+  const graphics = client ? [...checkCallouts(checks)] : [
     {
       kind: 'chapter',
       title: events.title.slice(0, 500),
@@ -247,7 +250,7 @@ async function handOff(bundle, events, window, name, { render, tighten = true, l
     ...checkCallouts(checks)
   ]
   const last = beats.at(-1)
-  if (checks.length && last) {
+  if (!client && checks.length && last) {
     const parts = (events.sections ?? []).length > 1 ? events.sections.map((sec) => `${lower(sec.label)}: ${sec.passed} of ${sec.total}`).join(' · ') : null
     graphics.push({
       kind: 'chapter',
@@ -258,7 +261,7 @@ async function handOff(bundle, events, window, name, { render, tighten = true, l
     })
   }
   for (const g of graphics) await api('graphic/add', g)
-  log(`Added ${graphics.length} graphics: the title, ${(events.sections ?? []).length ? 'the before and after labels, ' : ''}${checks.length} checks and the end card`)
+  log(client ? `Added ${graphics.length} graphics: the check callouts (a client video: no title, labels or end card)` : `Added ${graphics.length} graphics: the title, ${(events.sections ?? []).length ? 'the before and after labels, ' : ''}${checks.length} checks and the end card`)
 
   const words = tighten && (await waitForWords(api, log))
   if (!tighten) {

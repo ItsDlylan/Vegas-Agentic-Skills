@@ -22,7 +22,7 @@ import { join, resolve } from 'node:path'
 import { assemble } from './lib/assemble.mjs'
 import { attachPage, browserSocket, connect, launch, pageOf } from './lib/cdp.mjs'
 import { Driver, quoted } from './lib/driver.mjs'
-import { phraseAt, pickVoice, sayBeats } from './lib/narration.mjs'
+import { clipBeats, phraseAt, pickVoice, sayBeats } from './lib/narration.mjs'
 import { overlaySource } from './lib/overlay.mjs'
 import { noteDone, notes, projectName, send } from './lib/takt.mjs'
 import { clock, ffmpegTools, gitInfo, lower, prInfo, sleep, slug, tryRun } from './lib/util.mjs'
@@ -287,7 +287,11 @@ async function record(takePath, opts) {
 
   let voice = null
   let clips = []
-  if (take.narrate !== false) {
+  if (take.narrate !== false && take.voiceClips) {
+    voice = take.voiceName ?? 'given clips'
+    clips = await clipBeats(allBeats, { dir: bundle, from: take.voiceClips, ffmpeg, ffprobe })
+    console.log(`Voice: ${voice}, ${clock(clips.reduce((s, c) => s + (c?.ms ?? 0), 0))} said over ${allBeats.length} beats`)
+  } else if (take.narrate !== false) {
     const picked = await pickVoice(take.voice)
     voice = picked.name
     if (picked.note) console.log(`Voice: ${voice} (${picked.note})`)
@@ -369,6 +373,7 @@ async function record(takePath, opts) {
     version: 2,
     title: take.title,
     ...(take.project ? { project: take.project } : {}),
+    ...(take.audience === 'client' ? { audience: 'client' } : {}),
     url: take.url ?? null,
     recordedAt: new Date(t0).toISOString(),
     git,

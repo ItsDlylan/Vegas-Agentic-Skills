@@ -2,7 +2,8 @@
  * The voice: one macOS `say` clip per beat, at one loudness. Each clip is laid where its beat really started on
  * screen (assemble.mjs), so a slow page never pushes the words out of step with what they describe.
  */
-import { join } from 'node:path'
+import { existsSync } from 'node:fs'
+import { isAbsolute, join, resolve } from 'node:path'
 import { durationMs, run } from './util.mjs'
 
 /** The voice asked for when it is installed; else the best English one: Premium, then Enhanced, then Samantha. */
@@ -54,4 +55,25 @@ export function phraseAt(text, phrase, voiceMs) {
   const i = text.toLowerCase().indexOf(phrase.toLowerCase())
   if (i < 0) throw new Error(`"${phrase}" is not in the line "${text}"`)
   return Math.round((i / Math.max(1, text.length)) * voiceMs)
+}
+
+/**
+ * Clips spoken elsewhere (a voice cloned in Takt): `dir/voice-<n>.wav` for beat n, numbered through both sections.
+ * Each is brought to the same loudness as a `say` clip and times its beat the same way.
+ */
+export async function clipBeats(beats, { dir, from, ffmpeg, ffprobe }) {
+  const source = isAbsolute(from) ? from : resolve(from)
+  const clips = []
+  for (const [i, beat] of beats.entries()) {
+    if (!beat.say) {
+      clips.push(null)
+      continue
+    }
+    const given = join(source, `voice-${i + 1}.wav`)
+    if (!existsSync(given)) throw new Error(`voiceClips: no ${given} for beat ${i + 1} ("${beat.say}")`)
+    const wav = join(dir, `voice-${i + 1}.wav`)
+    await run(ffmpeg, ['-v', 'error', '-y', '-i', given, '-ar', '48000', '-ac', '1', '-af', 'loudnorm=I=-16:TP=-1.5:LRA=11', wav])
+    clips.push({ path: wav, ms: await durationMs(ffprobe, wav) })
+  }
+  return clips
 }
