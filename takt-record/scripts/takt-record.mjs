@@ -27,8 +27,8 @@ import { overlaySource } from './lib/overlay.mjs'
 import { noteDone, notes, projectName, send } from './lib/takt.mjs'
 import { clock, ffmpegTools, gitInfo, lower, prInfo, sleep, slug, tryRun } from './lib/util.mjs'
 
-const VERBS = ['goto', 'click', 'hover', 'type', 'select', 'press', 'scroll', 'wait', 'waitFor', 'waitForUrl']
-const CHECKS = ['see', 'notSee', 'url', 'value', 'text', 'count']
+const VERBS = ['goto', 'click', 'rightClick', 'drag', 'hover', 'type', 'select', 'press', 'scroll', 'wait', 'waitFor', 'waitForUrl', 'js']
+const CHECKS = ['see', 'notSee', 'url', 'value', 'text', 'count', 'js']
 /** Dev toolbars nobody needs to see in a QA video. Error overlays stay: they are findings. */
 const DEFAULT_HIDE = ['.phpdebugbar', '.sf-toolbar', 'astro-dev-toolbar']
 const LEAD_IN_MS = 900
@@ -93,6 +93,7 @@ function checkAction(a, where, problems) {
   if (verbs.length !== 1) problems.push(`${where}: one of ${VERBS.join(', ')} (got ${Object.keys(a).join(', ') || 'nothing'})`)
   if ('type' in a && typeof a.text !== 'string') problems.push(`${where}: type needs text`)
   if ('select' in a && typeof a.option !== 'string') problems.push(`${where}: select needs option`)
+  if ('drag' in a && !a.to && !(Array.isArray(a.by) && a.by.length === 2)) problems.push(`${where}: drag needs by: [dx, dy] or to: a target`)
 }
 
 function checkBeats(beats, where, problems) {
@@ -134,6 +135,8 @@ async function openSession(take, opts, fast) {
   const { sessionId } = await attachPage(conn, opts.page)
   const page = pageOf(conn, sessionId)
   await page.send('Page.enable')
+  // A window without the OS's focus drops keys and never starts a text selection.
+  await page.send('Emulation.setFocusEmulationEnabled', { enabled: true })
   await page.send('Runtime.enable')
   // Someone else's browser keeps its own scale factor (a Retina screen's 2 records sharper still); only the layout size is set.
   if (!own) await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 0, mobile: false })
@@ -163,7 +166,11 @@ async function act(driver, a, base) {
     case 'goto':
       return driver.goto(new URL(a.goto, base).href)
     case 'click':
-      return driver.click(a.click)
+      return driver.click(a.click, { clickCount: a.double ? 2 : 1 })
+    case 'rightClick':
+      return driver.click(a.rightClick, { right: true })
+    case 'drag':
+      return driver.drag(a.drag, a)
     case 'hover':
       return driver.hover(a.hover)
     case 'type':
@@ -176,6 +183,8 @@ async function act(driver, a, base) {
       return driver.scroll(a.scroll)
     case 'wait':
       return sleep(a.wait)
+    case 'js':
+      return void (await driver.eval(a.js))
     case 'waitFor':
       return driver.waitFor(a.waitFor, a.timeoutMs)
     case 'waitForUrl':

@@ -114,7 +114,60 @@ export class Driver {
   }
 
   async mouse(type, x, y, extra = {}) {
-    await this.page.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', ...extra })
+    // A move reports the button only while a drag holds it, so hover tooltips show and nothing thinks it is dragged.
+    const held = this.held ? { button: 'left', buttons: 1, modifiers: this.held.modifiers } : { button: type === 'mouseMoved' ? 'none' : 'left' }
+    await this.page.send('Input.dispatchMouseEvent', { type, x, y, ...held, ...extra })
+  }
+
+  /** A point in a box: from 'left' / 'right' (2 px in from that edge), 'center', or a fraction across. */
+  pointIn(box, from = 'center') {
+    const x = from === 'left' ? box.x + 2 : from === 'right' ? box.x + box.width - 2 : typeof from === 'number' ? box.x + box.width * from : box.x + box.width / 2
+    return { x, y: box.y + box.height / 2 }
+  }
+
+  /**
+   * Presses at the target (from: 'left' | 'right' | 'center' | a fraction), moves like a hand with the button held by
+   * by: [dx, dy] px or to another target (toFrom: where in it), and lets go. modifiers: "Meta", "Meta+Alt" held throughout.
+   */
+  async drag(target, { from = 'center', by, to, toFrom = 'center', modifiers = '', holdMs = 250 } = {}) {
+    const box = await this.reveal(target)
+    const p = this.pointIn(box, from)
+    const mods = String(modifiers).split('+').filter(Boolean).reduce((m, k) => m | (MODIFIERS[k] ?? 0), 0)
+    await this.moveTo(p.x, p.y, Math.min(box.width, box.height))
+    if (mods && !this.fast) await this.takt('key', String(modifiers).split('+').map((k) => SYMBOLS[k] ?? k).join(' ') + ' drag')
+    await sleep(this.fast ? 0 : 160)
+    await this.mouse('mousePressed', this.at.x, this.at.y, { clickCount: 1, buttons: 1, modifiers: mods })
+    this.held = { modifiers: mods }
+    try {
+      // A first small move starts the drag; the page may reflow then (a bar appears), so the end is read after it.
+      await sleep(this.fast ? 20 : 120)
+      const dir = to ? 1 : Math.sign(by?.[0] || 1)
+      await this.mouse('mouseMoved', this.at.x + 3 * dir, this.at.y)
+      this.at = { x: this.at.x + 3 * dir, y: this.at.y }
+      await sleep(this.fast ? 150 : 200)
+      let end = { x: p.x + (by?.[0] ?? 0), y: p.y + (by?.[1] ?? 0) }
+      if (to) {
+        const toBox = await this.takt('box', to)
+        if (!toBox) throw new Error(`Cannot find ${to} to drag to on ${await this.url()}`)
+        end = this.pointIn(toBox, toFrom)
+      }
+      // Slow and steady, the way a hand drags an edge, so the live preview can be watched.
+      const steps = this.fast ? 4 : Math.max(12, Math.round(Math.hypot(end.x - p.x, end.y - p.y) / 4))
+      const from0 = { ...this.at }
+      for (let i = 1; i <= steps; i++) {
+        const t = i / steps
+        const k = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2
+        await this.mouse('mouseMoved', Math.round(from0.x + (end.x - from0.x) * k), Math.round(from0.y + (end.y - from0.y) * k))
+        await sleep(this.fast ? 5 : 22)
+      }
+      this.at = { x: Math.round(end.x), y: Math.round(end.y) }
+      await sleep(this.fast ? 20 : holdMs)
+    } finally {
+      this.held = null
+      await this.mouse('mouseReleased', this.at.x, this.at.y, { clickCount: 1, button: 'left', buttons: 0, modifiers: mods })
+    }
+    await this.settle()
+    return box
   }
 
   /** Travels on a curve that bows to one side; Fitts' law for how long, eased in and out. */
@@ -167,14 +220,18 @@ export class Driver {
     throw new Error(`Cannot reach ${target}: ${over} is in front of it on ${await this.url()}`)
   }
 
-  async click(target) {
+  async click(target, { right = false, clickCount = 1 } = {}) {
     const box = await this.reveal(target)
     const p = await this.clearAim(target, box)
     await this.moveTo(p.x, p.y, Math.min(box.width, box.height))
     await sleep(this.fast ? 0 : 130 + this.random() * 80)
-    await this.mouse('mousePressed', this.at.x, this.at.y, { clickCount: 1, buttons: 1 })
-    await sleep(this.fast ? 20 : 75)
-    await this.mouse('mouseReleased', this.at.x, this.at.y, { clickCount: 1 })
+    const button = right ? 'right' : 'left'
+    for (let n = 1; n <= clickCount; n++) {
+      await this.mouse('mousePressed', this.at.x, this.at.y, { clickCount: n, button, buttons: right ? 2 : 1 })
+      await sleep(this.fast ? 20 : 75)
+      await this.mouse('mouseReleased', this.at.x, this.at.y, { clickCount: n, button, buttons: 0 })
+      if (n < clickCount) await sleep(60)
+    }
     await this.settle()
     return box
   }
@@ -274,6 +331,10 @@ export class Driver {
   }
 
   async probe(c) {
+    if ('js' in c) {
+      const v = await this.eval(c.js)
+      return { pass: Boolean(v), actual: String(v), saw: String(v) }
+    }
     if ('see' in c) {
       const box = await this.takt('reveal', c.see)
       return { pass: Boolean(box), actual: box ? 'on screen' : 'not on the page', box }

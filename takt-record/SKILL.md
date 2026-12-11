@@ -112,13 +112,21 @@ label: they read like the UI and survive refactors.
 `{ "select": t, "option": "…" }` (a dropdown, by the option's words: its own menu never shows in a recording, so the
 cursor presses it and the option is picked), `{ "press": "Enter" }` or
 `"Meta+k"` (shortcuts show as a key chip), `{ "scroll": t }` or `{ "scroll": 600 }`, `{ "goto": "/path" }`,
-`{ "wait": 800 }`, `{ "waitFor": t }`, `{ "waitForUrl": "/done" }`. Add `"at": "a phrase of the line"` to an action to
+`{ "wait": 800 }`, `{ "waitFor": t }`, `{ "waitForUrl": "/done" }`, `{ "click": t, "double": true }`,
+`{ "rightClick": t }` (a context menu). `{ "drag": t, "by": [dx, dy] }` or `{ "drag": t, "to": t2 }` presses on the
+target, moves with the button held and lets go: `"from": "left" | "right" | "center" | 0.25` is where it presses (an
+edge to trim, a word to start a selection at), `"toFrom"` where in `to` it lets go, `"modifiers": "Meta"` holds keys
+through the drag (shown as a key chip). A drag to a target reads where that target is after the first small move, so a
+bar that appears once a drag starts does not throw it off. `{ "js": "expression" }` runs in the page, to note a value a
+later check compares against. Add `"at": "a phrase of the line"` to an action to
 make it land as that phrase is said; without it, actions follow each other at a natural pace. A click or hover first checks
 that nothing is in front of its target: if something stays there, the beat fails and names it, so a click never lands on an
 overlay unnoticed.
 
 **Checks:** `{ "see": t }`, `{ "notSee": t }`, `{ "url": "part" }`, `{ "value": t, "is" | "has": "…" }`,
-`{ "text": t, "is" | "has": "…" }`, `{ "count": t, "is" | "atLeast" | "atMost": n }`. Each retries for up to 4 s
+`{ "text": t, "is" | "has": "…" }`, `{ "count": t, "is" | "atLeast" | "atMost": n }`, and `{ "js": "expression" }`
+for a claim nothing on screen spells out in words (an insert that got longer:
+`"…getBoundingClientRect().width > window.__w + 20"` after a `js` action stored `window.__w`). Each retries for up to 4 s
 (`timeoutMs`) so async UI settles. Give every check a `label`: the claim, as the viewer reads it in the callout.
 
 ## Making it good
@@ -163,7 +171,10 @@ queue: a holder that crashed is pushed out by itself.
 
 `--cdp <port|ws url> --page <part of its URL>` records a browser that is already open (an AgentCanvas tile, a
 logged-in session) instead of launching one. It sets the page to the take's layout size while recording and puts it
-back after. Everything else is the same.
+back after, and emulates window focus, since a window in the background drops keys and never starts a text
+selection. Everything else is the same. To record an Electron app (Takt itself), start it with a CDP port
+(`STORYBOARD_CDP_PORT` for Takt) and give that port. An app's labels may use a thin space (U+2009) before a unit:
+`2.5 s` in an `aria-label` does not match a plain space, so check a `data-` attribute or `aria-valuetext` instead.
 
 ## What a bundle holds
 
