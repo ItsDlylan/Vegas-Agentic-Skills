@@ -3,6 +3,7 @@
  * slight curve, slower over longer distances and onto smaller targets, rests on the target before it presses, and
  * typing comes a key at a time. `fast` (setup and rehearsal) skips the travel and the pauses, not the events.
  */
+import { basename } from 'node:path'
 import { clamp, seeded, sleep } from './util.mjs'
 
 const KEYS = {
@@ -251,6 +252,33 @@ export class Driver {
     if (problem) throw new Error(problem)
     await sleep(this.fast ? 0 : 350)
     return box
+  }
+
+  /**
+   * Presses the button that opens the file picker and answers the picker with the file, so a hidden file input is
+   * reached the way a person reaches it. The system's picker never shows in a recording: a chip names the file instead.
+   */
+  async upload(target, file) {
+    await this.page.send('Page.setInterceptFileChooserDialog', { enabled: true })
+    let off
+    let timer
+    try {
+      const opened = new Promise((ok) => (off = this.page.on('Page.fileChooserOpened', ok)))
+      const box = await this.click(target)
+      const chooser = await Promise.race([opened, new Promise((r) => (timer = setTimeout(r, 3000, null)))])
+      if (!chooser) throw new Error(`Clicking ${target} opened no file picker on ${await this.url()}`)
+      if (!this.fast) {
+        await this.takt('key', basename(file))
+        await sleep(700)
+      }
+      await this.page.send('DOM.setFileInputFiles', { files: [file], backendNodeId: chooser.backendNodeId })
+      await this.settle()
+      return box
+    } finally {
+      clearTimeout(timer)
+      off?.()
+      await this.page.send('Page.setInterceptFileChooserDialog', { enabled: false }).catch(() => {})
+    }
   }
 
   async key(name, { show = true } = {}) {

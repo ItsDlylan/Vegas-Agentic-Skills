@@ -110,7 +110,9 @@ label: they read like the UI and survive refactors.
 
 **Actions:** `{ "click": t }`, `{ "hover": t }`, `{ "type": t, "text": "…", "clear": true }`,
 `{ "select": t, "option": "…" }` (a dropdown, by the option's words: its own menu never shows in a recording, so the
-cursor presses it and the option is picked), `{ "press": "Enter" }` or
+cursor presses it and the option is picked), `{ "upload": t, "file": "deals.csv" }` (`t` is the button that opens the
+file picker, not the hidden file input; the path is absolute or relative to the take; the system's picker never shows,
+so a chip names the file), `{ "press": "Enter" }` or
 `"Meta+k"` (shortcuts show as a key chip), `{ "scroll": t }` or `{ "scroll": 600 }`, `{ "goto": "/path" }`,
 `{ "wait": 800 }`, `{ "waitFor": t }`, `{ "waitForUrl": "/done" }`, `{ "click": t, "double": true }`,
 `{ "rightClick": t }` (a context menu). `{ "drag": t, "by": [dx, dy] }` or `{ "drag": t, "to": t2 }` presses on the
