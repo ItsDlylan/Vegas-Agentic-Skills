@@ -62,6 +62,18 @@ PARENT_BRANCH=<base-branch>
 ~/.claude/scripts/worktree create <branch-name> --from <base-branch>
 ```
 
+**Not a Laravel project** (no `artisan` in the main checkout): use the script of the `tier2` skill for `create`, and for
+`info` and `remove` later. It makes a worktree with a dummy database and no Herd site. Read "Not a Laravel project" in
+`~/.claude/skills/tier2/SKILL.md` before you run it.
+
+```bash
+~/.claude/skills/tier2/scripts/web-worktree create <branch-name> [--from <base-branch>]
+```
+
+It prints the path, the branch and what it came from (use that as `PARENT_BRANCH`, without `origin/`), and the
+database. In step 4, leave out `url`, and `database` when it says none. In step 6, offer the browser only once the dev
+server runs, with the URL it prints, and add that `url` to the metadata then.
+
 ### Step 3: Get Worktree Info
 
 After creation, run:

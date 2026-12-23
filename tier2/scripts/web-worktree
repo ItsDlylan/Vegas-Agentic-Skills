@@ -1,0 +1,378 @@
+#!/usr/bin/env python3
+"""A git worktree with a dummy database, for web projects that are not Laravel.
+
+  web-worktree create <branch> [--from <ref>] [--no-install]
+  web-worktree info <branch>
+  web-worktree remove <branch>
+
+The untracked .env* files are copied, and every database in them is pointed at a new, empty, local one. A hosted
+database is never kept and no data is copied. A project with no database in its .env files gets a worktree only.
+`remove` drops only the databases `create` made. The branch is kept.
+"""
+import getpass
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+LOCAL_HOSTS = {'', 'localhost', '127.0.0.1', '::1', '[::1]', '0.0.0.0'}
+SCHEMES = {
+    'postgres': 'pgsql', 'postgresql': 'pgsql', 'pgsql': 'pgsql', 'mysql': 'mysql', 'mysql2': 'mysql', 'mariadb': 'mysql',
+    'mongodb': 'mongodb', 'mongodb+srv': 'mongodb', 'sqlite': 'sqlite', 'sqlite3': 'sqlite', 'libsql': 'sqlite', 'file': 'sqlite',
+}
+PORTS = {'pgsql': '5432', 'mysql': '3306', 'mongodb': '27017'}
+LINE = re.compile(r'''^(\s*(?:export\s+)?)([A-Za-z_][A-Za-z0-9_]*)(\s*=\s*)("[^"]*"|'[^']*'|\S*)(.*)$''')
+URL = re.compile(r'^([a-z0-9]+(?:\+[a-z0-9]+)?):(?://)?(?:([^:@/?]*)(?::([^@/?]*))?@)?(\[[^\]]*\]|[^:/?]*)(?::([^/?]*))?(?:/([^?]*))?(\?.*)?$', re.I)
+# The parts of one connection. The prefix, such as DB_ or PG, ties them together.
+PART = re.compile(r'^(.*?)_?(CONNECTION|DRIVER|DIALECT|HOST|HOSTNAME|PORT|USER|USERNAME|PASSWORD|PASS|DATABASE|DB|NAME)$')
+PREFIX_DRIVER = {'PG': 'pgsql', 'POSTGRES': 'pgsql', 'POSTGRESQL': 'pgsql', 'MYSQL': 'mysql', 'MARIADB': 'mysql'}
+HOSTED = re.compile(r'^(?:[A-Z0-9]+_)*(SUPABASE|FIREBASE|FIRESTORE|CONVEX|UPSTASH|DYNAMODB?)_')
+
+
+def fail(message):
+    sys.exit(f'✗ {message}')
+
+
+def run(*cmd, cwd=None, env=None, check=True):
+    r = subprocess.run(cmd, cwd=cwd, env={**os.environ, **(env or {})}, capture_output=True, text=True)
+    if check and r.returncode:
+        fail(f'{" ".join(cmd[:3])}: {r.stderr.strip() or r.stdout.strip()}')
+    return r
+
+
+def git(*args, cwd=None, check=True):
+    return run('git', *args, cwd=cwd, check=check).stdout.strip()
+
+
+def sanitize(text):
+    return re.sub(r'[^a-z0-9]+', '_', text.lower()).strip('_')
+
+
+def db_name(project, branch):
+    name = sanitize(f'{project}_{branch}')
+    # Postgres cuts names at 63 characters, and "_test" is added to this one.
+    return name if len(name) <= 58 else f'{name[:49]}_{hashlib.sha1(name.encode()).hexdigest()[:8]}'
+
+
+# ── .env files ────────────────────────────────────────────────────────
+
+def local_defaults(driver):
+    return {'driver': driver, 'host': '127.0.0.1', 'port': PORTS[driver],
+            'user': 'root' if driver == 'mysql' else getpass.getuser() if driver == 'pgsql' else '', 'password': ''}
+
+
+def rewrite_url(value, name, sqlite_path):
+    """The same kind of URL for the dummy database, and how to reach its server. None when it is no database URL."""
+    scheme, sep, rest = value.partition(':')
+    # Some stacks add a driver to the scheme: postgresql+asyncpg, jdbc:postgresql.
+    kind = SCHEMES.get(scheme.lower()) or SCHEMES.get(scheme.lower().split('+')[0])
+    if value.lower().startswith('jdbc:'):
+        inner = rewrite_url(value[5:], name, sqlite_path)
+        return inner and (f'jdbc:{inner[0]}', inner[1])
+    if not sep or not kind:
+        return None
+    if kind == 'sqlite':
+        query = '?' + rest.split('?', 1)[1] if '?' in rest and scheme.lower() != 'libsql' else ''
+        if scheme.lower() == 'libsql':
+            return f'file:{sqlite_path}', {'driver': 'sqlite', 'name': sqlite_path}
+        if scheme.lower() == 'file' and not re.search(r'\.(db|sqlite3?)$', rest.split('?')[0]):
+            return None
+        slashes = '///' if rest.startswith('///') else '//' if rest.startswith('//') else ''
+        return f'{scheme}:{slashes}{sqlite_path}{query}', {'driver': 'sqlite', 'name': sqlite_path}
+    m = URL.match(value)
+    if m and '$' not in value and '+srv' not in scheme and m[4].lower() in LOCAL_HOSTS:
+        server = {'driver': kind, 'host': m[4] or '127.0.0.1', 'port': m[5] or PORTS[kind], 'user': m[2] or '', 'password': m[3] or ''}
+        head = value[:m.start(6) - 1] if m[6] is not None else value[:len(value) - len(m[7] or '')]
+        return f'{head}/{name}{m[7] or ""}', {**server, 'name': name}
+    server = local_defaults(kind)
+    user = f'{server["user"]}@' if server['user'] else ''
+    return f'{scheme.replace("+srv", "")}://{user}{server["host"]}:{server["port"]}/{name}', {**server, 'name': name}
+
+
+def rewrite_env(text, name, sqlite_path):
+    """Point every database in one .env file at the dummy. Returns the text, the databases and the hosted services left as they are."""
+    lines = text.split('\n')
+    found = {}
+    for i, line in enumerate(lines):
+        m = LINE.match(line)
+        if m:
+            found[m[2]] = (i, m, m[4].strip('"\''))
+
+    def put(key, value):
+        i, m, _ = found[key]
+        quote = m[4][0] if m[4][:1] in ('"', "'") else ''
+        lines[i] = f'{m[1]}{key}{m[3]}{quote}{value}{quote}{m[5]}'
+
+    databases, groups = [], {}
+    for key, (_, _, value) in found.items():
+        done = rewrite_url(value, name, sqlite_path)
+        if done:
+            put(key, done[0])
+            databases.append(done[1])
+            continue
+        part = PART.match(key)
+        if part:
+            groups.setdefault(part[1], {})[part[2]] = key
+
+    for prefix, parts in groups.items():
+        named = next((parts[p] for p in ('DATABASE', 'DB', 'NAME') if p in parts), None)
+        value = lambda *options: next((found[parts[o]][2] for o in options if o in parts), '')
+        stated = value('CONNECTION', 'DRIVER', 'DIALECT').lower()
+        driver = SCHEMES.get(stated) or PREFIX_DRIVER.get(prefix)
+        # DB_NAME alone says little; APP_NAME with APP_PORT is no database at all.
+        if not named or not (driver or re.search(r'(^|_)(DB|DATABASE)$', prefix)):
+            continue
+        host, port = value('HOST', 'HOSTNAME'), value('PORT')
+        driver = driver or ('mysql' if port == '3306' else 'pgsql')
+        if driver == 'sqlite':
+            put(named, sqlite_path)
+            databases.append({'driver': 'sqlite', 'name': sqlite_path})
+            continue
+        put(named, name)
+        if '$' not in host and host.lower() in LOCAL_HOSTS:
+            server = {'driver': driver, 'host': host or '127.0.0.1', 'port': port or PORTS[driver],
+                      'user': value('USER', 'USERNAME'), 'password': value('PASSWORD', 'PASS')}
+        else:
+            server = local_defaults(driver)
+            for option, field in (('HOST', 'host'), ('HOSTNAME', 'host'), ('PORT', 'port'), ('USER', 'user'),
+                                  ('USERNAME', 'user'), ('PASSWORD', 'password'), ('PASS', 'password')):
+                if option in parts:
+                    put(parts[option], server[field])
+        databases.append({**server, 'name': name})
+    hosted = sorted(k for k, (_, _, v) in found.items() if v and HOSTED.match(k))
+    return '\n'.join(lines), databases, hosted
+
+
+# ── Databases ─────────────────────────────────────────────────────────
+
+def sql(db, statement):
+    """Runs one statement on the server. The password goes in the environment, never on the command line."""
+    if db['driver'] == 'pgsql':
+        cmd = ['psql', '-X', '-w', '-h', db['host'].strip('[]'), '-p', db['port'], '-d', 'postgres', '-tAc', statement]
+        cmd += ['-U', db['user']] if db['user'] else []
+        env = {'PGPASSWORD': db['password'], 'PGCONNECT_TIMEOUT': '5'}
+    else:
+        cmd = ['mysql', '--connect-timeout=5', '-h', db['host'].strip('[]'), '-P', db['port'], '-N', '-e', statement]
+        cmd += ['-u', db['user']] if db['user'] else []
+        env = {'MYSQL_PWD': db['password']}
+    if not shutil.which(cmd[0]):
+        return None, f'{cmd[0]} is not installed'
+    r = run(*cmd, env=env, check=False)
+    return (r.stdout.strip(), None) if r.returncode == 0 else (None, (r.stderr.strip().split('\n') or ['failed'])[-1])
+
+
+def quoted(db):
+    return f'"{db["name"]}"' if db['driver'] == 'pgsql' else f'`{db["name"]}`'
+
+
+def create_db(db):
+    """Returns (made by us, a problem to report)."""
+    if db['driver'] == 'sqlite':
+        Path(db['name']).parent.mkdir(parents=True, exist_ok=True)
+        Path(db['name']).touch()
+        return True, None
+    if db['driver'] == 'mongodb':
+        return False, None  # MongoDB makes a database on the first write.
+    exists = (f"SELECT 1 FROM pg_database WHERE datname = '{db['name']}'" if db['driver'] == 'pgsql'
+              else f"SELECT 1 FROM information_schema.schemata WHERE schema_name = '{db['name']}'")
+    out, problem = sql(db, exists)
+    if problem or out:
+        return False, problem or 'it already existed, so it may not be empty'
+    _, problem = sql(db, f'CREATE DATABASE {quoted(db)}')
+    return problem is None, problem
+
+
+# ── Project ───────────────────────────────────────────────────────────
+
+class Project:
+    def __init__(self):
+        listed = git('worktree', 'list', '--porcelain', check=False)
+        if not listed:
+            fail(f'{os.getcwd()} is not in a git repository')
+        # git lists the main checkout first, even from inside a worktree.
+        self.root = Path(listed.split('\n')[0][len('worktree '):])
+        if (self.root / 'artisan').exists():
+            fail('This is a Laravel project. Use ~/.claude/scripts/worktree')
+        inside = self.root / f'{self.root.name}-worktrees'
+        self.worktrees = inside if inside.is_dir() else self.root.parent / f'{self.root.name}-worktrees'
+
+    def path_of(self, branch):
+        path = None
+        for line in git('worktree', 'list', '--porcelain', cwd=self.root).split('\n'):
+            if line.startswith('worktree '):
+                path = Path(line[len('worktree '):])
+            if line == f'branch refs/heads/{branch}':
+                return path
+        return None
+
+    def base(self):
+        git('fetch', '--quiet', 'origin', cwd=self.root, check=False)
+        head = git('symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD', cwd=self.root, check=False)
+        for ref in [head, 'origin/main', 'origin/master', 'main', 'master']:
+            if ref and git('rev-parse', '--verify', '--quiet', f'{ref}^{{commit}}', cwd=self.root, check=False):
+                return ref
+        return 'HEAD'
+
+    def env_files(self):
+        """Untracked .env files, in packages too, and the tracked ones."""
+        def files(*options):
+            out = git('ls-files', *options, '--', ':(glob)**/.env*', cwd=self.root)
+            return [f for f in out.split('\n') if f and not f.endswith('/') and 'node_modules/' not in f
+                    and not re.search(r'\.(example|sample|template|dist|bak|backup|old|vault|keys)\b|\.bak', Path(f).name)]
+        return files('--others'), files()
+
+
+def state_file(path):
+    """Kept in git's own folder for the worktree, so it never shows in git status."""
+    return Path(git('rev-parse', '--absolute-git-dir', cwd=path)) / 'tier2.json'
+
+
+INSTALL = [('pnpm-lock.yaml', 'pnpm', ['install', '--frozen-lockfile']), ('bun.lock', 'bun', ['install', '--frozen-lockfile']),
+           ('bun.lockb', 'bun', ['install', '--frozen-lockfile']), ('yarn.lock', 'yarn', ['install']),
+           ('package-lock.json', 'npm', ['ci', '--no-audit', '--no-fund'])]
+
+
+def install(path):
+    """Returns the package manager, or None without a package.json."""
+    if not (path / 'package.json').exists():
+        return None
+    tool, args = next(((t, a) for lock, t, a in INSTALL if (path / lock).exists()), ('npm', ['install', '--no-audit', '--no-fund']))
+    if not shutil.which(tool):
+        print(f'⚠ {tool} is not installed, so the dependencies were not installed')
+        return tool
+    print(f'ℹ Installing dependencies with {tool}')
+    r = run(tool, *args, cwd=path, check=False)
+    if r.returncode:
+        print(f'⚠ {tool} {args[0]} failed: {(r.stderr or r.stdout).strip()[-400:]}')
+    return tool
+
+
+def report(path, state):
+    print(f'\nWorktree: {path}\nBranch:   {state["branch"]} (from {state["from"]})')
+    for db in state['databases']:
+        where = '' if db['driver'] == 'sqlite' else f' on {db["host"]}:{db["port"]}'
+        print(f'Database: {db["name"]} ({db["driver"]}{where}{", empty" if db["made"] else ""})')
+        if db.get('problem'):
+            print(f'  ⚠ {db["problem"]}')
+    if not state['databases']:
+        print('Database: none (no .env file here names one)')
+    for note in state['notes']:
+        print(f'⚠ {note}')
+    scripts = {}
+    if (path / 'package.json').exists():
+        scripts = json.loads((path / 'package.json').read_text()).get('scripts', {})
+    tool = state['tool'] or 'npm'
+    fill = [s for s in scripts if re.search(r'(^|:)(migrate|push|seed)(:dev)?$', s) and re.search(r'^(db|prisma|drizzle|migrate|seed)', s)]
+    if state['databases'] and fill:
+        print('Fill it:  ' + ', '.join(f'{tool} run {s}' for s in fill))
+    if 'dev' in scripts:
+        print(f'Start:    {tool} run dev')
+
+
+def create(branch, start=None, with_install=True):
+    project = Project()
+    if project.path_of(branch):
+        fail(f'{branch} is already checked out at {project.path_of(branch)}')
+    path = project.worktrees / branch
+    if path.exists():
+        fail(f'{path} already exists')
+    if git('show-ref', '--verify', f'refs/heads/{branch}', cwd=project.root, check=False):
+        start = 'the existing branch'
+        git('worktree', 'add', str(path), branch, cwd=project.root)
+    else:
+        start = start or project.base()
+        git('worktree', 'add', '--no-track', '-b', branch, str(path), start, cwd=project.root)
+
+    name = db_name(project.root.name, branch)
+    sqlite_dir = state_file(path).parent
+    databases, notes = [], []
+    untracked, tracked = project.env_files()
+    for file in untracked:
+        target = path / file
+        if not (project.root / file).is_file() or target.exists():
+            continue
+        suffix = '_test' if 'test' in Path(file).name else ''
+        text, found, hosted = rewrite_env((project.root / file).read_text(), name + suffix, str(sqlite_dir / f'dummy{suffix}.sqlite'))
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.touch(mode=0o600)
+        target.write_text(text)
+        # One server has several names (localhost, 127.0.0.1), and every host left here is this machine.
+        same = lambda a, b: all(a.get(k) == b.get(k) for k in ('driver', 'port', 'name'))
+        for db in found:
+            if not any(same(db, d) for d in databases):
+                databases.append(db)
+        if hosted:
+            notes.append(f'{file} still uses a hosted service: {", ".join(hosted)}')
+    for file in tracked:
+        if (path / file).is_file() and rewrite_env((path / file).read_text(), name, 'x')[1]:
+            notes.append(f'{file} is committed and names a database. It was not changed')
+
+    made = []
+    for db in databases:
+        ok, problem = create_db(db)
+        made.append({**db, 'made': ok, 'problem': problem})
+    state = {'branch': branch, 'from': start, 'databases': made, 'notes': notes, 'tool': None}
+    # Written before the install, so remove works after a failed one.
+    save = lambda: (state_file(path).touch(mode=0o600), state_file(path).write_text(json.dumps(state, indent=1)))
+    save()
+    if with_install:
+        state['tool'] = install(path)
+        save()
+    report(path, state)
+
+
+def load(branch):
+    project = Project()
+    path = project.path_of(branch)
+    if not path:
+        fail(f'No worktree has {branch} checked out')
+    if path == project.root:
+        fail(f'{branch} is checked out in the main checkout')
+    file = state_file(path)
+    if not file.exists():
+        fail(f'{path} was not made by this script')
+    return project, path, json.loads(file.read_text())
+
+
+def info(branch):
+    _, path, state = load(branch)
+    report(path, state)
+
+
+def remove(branch):
+    project, path, state = load(branch)
+    # git refuses when there are changes that are not committed, and then the databases stay too.
+    git('worktree', 'remove', str(path), cwd=project.root)
+    print(f'✓ Removed {path}. The branch {branch} is kept')
+    for db in state['databases']:
+        if not db['made'] or db['driver'] == 'sqlite':
+            continue
+        _, problem = sql(db, f'DROP DATABASE IF EXISTS {quoted(db)}')
+        print(f'⚠ {db["name"]} was not dropped: {problem}' if problem else f'✓ Dropped {db["name"]}')
+
+
+def main(args):
+    command, rest = (args or [''])[0], args[1:]
+    start = None
+    if '--from' in rest:
+        i = rest.index('--from')
+        if i + 1 >= len(rest):
+            fail('--from needs a branch')
+        start = rest[i + 1]
+        del rest[i:i + 2]
+    with_install = '--no-install' not in rest
+    rest = [a for a in rest if a != '--no-install']
+    if command not in ('create', 'info', 'remove') or len(rest) != 1 or rest[0].startswith('-'):
+        sys.exit(__doc__)
+    if command == 'create':
+        create(rest[0], start, with_install)
+    else:
+        {'info': info, 'remove': remove}[command](rest[0])
+
+
+if __name__ == '__main__':
+    main(sys.argv[1:])
