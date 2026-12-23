@@ -15,10 +15,10 @@
  * Options: --out <dir>  --cdp <port|url> --page <url part> (record someone's browser instead of launching one)
  *          --headed  --takt-home <dir>  --no-render  --no-tighten (keep the waits: a render Takt fails after tightening)  --keep-frames
  */
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { assemble } from './lib/assemble.mjs'
 import { attachPage, browserSocket, connect, launch, pageOf } from './lib/cdp.mjs'
 import { Driver, quoted } from './lib/driver.mjs'
@@ -27,7 +27,7 @@ import { overlaySource } from './lib/overlay.mjs'
 import { noteDone, notes, projectName, send } from './lib/takt.mjs'
 import { clock, ffmpegTools, gitInfo, lower, prInfo, sleep, slug, tryRun } from './lib/util.mjs'
 
-const VERBS = ['goto', 'click', 'rightClick', 'drag', 'hover', 'type', 'select', 'press', 'scroll', 'wait', 'waitFor', 'waitForUrl', 'js']
+const VERBS = ['goto', 'click', 'rightClick', 'drag', 'hover', 'type', 'select', 'upload', 'press', 'scroll', 'wait', 'waitFor', 'waitForUrl', 'js']
 const CHECKS = ['see', 'notSee', 'url', 'value', 'text', 'count', 'js']
 /** Dev toolbars nobody needs to see in a QA video. Error overlays stay: they are findings. */
 const DEFAULT_HIDE = ['.phpdebugbar', '.sf-toolbar', 'astro-dev-toolbar']
@@ -58,6 +58,7 @@ function loadTake(path) {
   if (!take.title) problems.push('title: say what the take shows (it becomes the title card)')
   if (!Array.isArray(take.beats) || !take.beats.length) problems.push('beats: at least one beat')
   const [w, h] = take.viewport ?? [1600, 900]
+  resolveUploads(take, dirname(resolve(path)))
   if (Math.abs(w / h - 16 / 9) > 0.01) problems.push(`viewport: [${w}, ${h}] is not 16:9`)
   checkSteps(take.setup, 'setup', problems)
   checkBeats(take.beats, 'beats', problems)
@@ -84,6 +85,14 @@ function loadTake(path) {
   return { ...take, viewport: [w, h], sections }
 }
 
+/** Upload files are named relative to the take; the browser needs their full paths. */
+function resolveUploads(take, dir) {
+  const beats = [take.beats, take.before?.beats].flatMap((b) => (Array.isArray(b) ? b : []))
+  for (const a of [take.setup, take.before?.setup, ...beats.map((b) => b.do)].flatMap((steps) => steps ?? [])) {
+    if ('upload' in a && typeof a.file === 'string') a.file = resolve(dir, a.file)
+  }
+}
+
 function checkSteps(steps, where, problems) {
   for (const [i, a] of (steps ?? []).entries()) checkAction(a, `${where}[${i}]`, problems)
 }
@@ -93,6 +102,8 @@ function checkAction(a, where, problems) {
   if (verbs.length !== 1) problems.push(`${where}: one of ${VERBS.join(', ')} (got ${Object.keys(a).join(', ') || 'nothing'})`)
   if ('type' in a && typeof a.text !== 'string') problems.push(`${where}: type needs text`)
   if ('select' in a && typeof a.option !== 'string') problems.push(`${where}: select needs option`)
+  if ('upload' in a && typeof a.file !== 'string') problems.push(`${where}: upload needs file`)
+  else if ('upload' in a && !existsSync(a.file)) problems.push(`${where}: no file at ${a.file}`)
   if ('drag' in a && !a.to && !(Array.isArray(a.by) && a.by.length === 2)) problems.push(`${where}: drag needs by: [dx, dy] or to: a target`)
 }
 
@@ -177,6 +188,8 @@ async function act(driver, a, base) {
       return driver.type(a.type, a.text, { clear: a.clear === true })
     case 'select':
       return driver.select(a.select, a.option)
+    case 'upload':
+      return driver.upload(a.upload, a.file)
     case 'press':
       return driver.press(a.press)
     case 'scroll':
