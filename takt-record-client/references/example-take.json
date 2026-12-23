@@ -1,0 +1,87 @@
+{
+  "title": "Orders can now be split into two shipments",
+  "project": "Example Shop: split orders (client)",
+  "audience": "client",
+  "url": "https://shop.example.test/login",
+  "insecure": true,
+  "voiceClips": "/absolute/path/to/your/clip/folder",
+  "voiceName": "Me (Takt)",
+  "setup": [
+    {
+      "click": "text=Demo user"
+    },
+    {
+      "waitForUrl": "/dashboard"
+    },
+    {
+      "goto": "/orders/1001"
+    },
+    {
+      "waitFor": "text=Split order"
+    }
+  ],
+  "before": {
+    "skip": "This video shows split orders."
+  },
+  "beats": [
+    {
+      "say": "When part of an order is out of stock, staff can now split it. They pick the items that are ready to go.",
+      "do": [
+        {
+          "click": "text=Split order",
+          "at": "split it"
+        },
+        {
+          "click": "text=Garden gloves",
+          "at": "pick the items"
+        }
+      ],
+      "check": [
+        {
+          "see": "text=1 item selected",
+          "label": "Item picked for the first shipment"
+        }
+      ]
+    },
+    {
+      "say": "They set the date for the rest, and the customer sees both dates.",
+      "do": [
+        {
+          "type": "label=Ship the rest on",
+          "text": "2030-05-01",
+          "at": "set the date"
+        }
+      ],
+      "check": [
+        {
+          "value": "label=Ship the rest on",
+          "is": "2030-05-01",
+          "label": "Second date set"
+        }
+      ]
+    },
+    {
+      "say": "One save makes two shipments, each with its own tracking.",
+      "do": [
+        {
+          "click": "text=Save split",
+          "at": "One save"
+        },
+        {
+          "waitFor": "text=Shipment 2 of 2"
+        }
+      ],
+      "check": [
+        {
+          "see": "text=Shipment 1 of 2",
+          "label": "First shipment ready"
+        },
+        {
+          "see": "text=Shipment 2 of 2",
+          "label": "Second shipment waiting"
+        }
+      ],
+      "holdMs": 3000
+    }
+  ]
+}
