@@ -1,6 +1,6 @@
 ---
 name: takt-record
-description: Records a narrated, checked video of a web app working (first as it was before the change, then with it), then hands it to Takt (the user's video editor) to title, tighten and render, so the user can verify the work by watching it. Use when the user asks for a video, recording, walkthrough, demo or "show me it working" of a change, PR or feature in a browser, says "record your browser", "verify in Takt" or "QA video", or when they review your notes on such a video in Takt. For a video of one feature for a client, in the user's own voice, use takt-record-for-clients.
+description: Records a narrated, checked video of a web or Electron app working (first as it was before the change, then with it), then hands it to Takt (the user's video editor) to title, tighten and render, so the user can verify the work by watching it. Use when the user asks for a video, recording, walkthrough, demo or "show me it working" of a change, PR or feature in a browser, says "record your browser", "verify in Takt" or "QA video", or when they review your notes on such a video in Takt. For a video of one feature for a client, in the user's own voice, use takt-record-for-clients.
 ---
 
 # Takt record
@@ -93,6 +93,7 @@ Run it from the repo of the change: the bundle and the Takt project are named af
     without it.
 - `hide` (`visibility: hidden`) and `redact` (blurred) take CSS selectors. Laravel Debugbar and Symfony's toolbar are
   hidden already; error overlays are not, since they are findings.
+- `cdp` and `page`, on the take and on `before`: a running app instead of a site (see "Not a website").
 - Optional: `viewport` (`[1600, 900]` default, any 16:9), `voice` (a `say -v '?'` name), `rate` (185 words a minute),
   `narrate: false`, `voiceClips` (a folder of `voice-<n>.wav`, one per beat numbered through both sections, spoken
   elsewhere, such as a cloned voice in Takt; they time the beats instead of `say`; `voiceName` labels them),
@@ -130,6 +131,46 @@ overlay unnoticed.
 for a claim nothing on screen spells out in words (an insert that got longer:
 `"…getBoundingClientRect().width > window.__w + 20"` after a `js` action stored `window.__w`). Each retries for up to 4 s
 (`timeoutMs`) so async UI settles. Give every check a `label`: the claim, as the viewer reads it in the callout.
+
+## Not a website: an Electron app
+
+An Electron window is a Chromium page, so the same recorder plays it: run the app with a debugging port and give the
+take that port. Do not report an Electron app as impossible to record. Two builds run side by side, the base branch
+and the PR, each sandboxed on a virtual display of its own, muted, and never in front of the user (macOS).
+
+```bash
+E=~/.claude/skills/takt-record/scripts/electron-app.mjs
+# a worktree of the base branch and the PR's, each with node_modules and a production build (electron-vite build)
+node $E start <base worktree> --port 9371 --home <scratch>/sb-main [--env K=V ...] [-- <app args>]
+node $E start <PR worktree>   --port 9373 --home <scratch>/sb-pr   [--env K=V ...]
+node $E eval --home <scratch>/sb-pr "document.title"    # explore and find selectors
+node $E shot --home <scratch>/sb-pr window.png          # look at it
+node $E stop --home <scratch>/sb-main                   # both, when the take is done
+```
+
+The take names the running apps in place of sites. Leave `url` out, so the window is not reloaded:
+
+```json
+{ "title": "...", "cdp": "9373", "page": "index.html", "beats": [],
+  "before": { "cdp": "9371", "page": "index.html", "ref": "main", "beats": [] } }
+```
+
+- **Sandbox the data.** `start` gives the app its own `HOME`. An app that keeps data elsewhere needs its own override
+  too: for AgentCanvas `--env AGENTCANVAS_USER_DATA_DIR=<scratch>/sb-pr/ud`, and build with `AGENTCANVAS_OWNER_BUILD=1`.
+- **Reset before every rehearsal and take.** Nothing reloads, so what one run made is still there in the next. Keep a
+  small script that puts both apps back to the same state: close first-run overlays, delete what was made, set the
+  same zoom and position.
+- **Name the exact element.** `text=` takes the first visible match, and an app window repeats its words: a menu's
+  "Note" and a side panel's "Note" button, a tile's title and its row in a list. Scope with CSS
+  (`[aria-label="Open a tile here"] button:nth-child(4)`), and check that the click did what the line says.
+- **On a canvas, mind the zoom.** A handle is a pixel wide at 20% and the mouse misses it: 60% or more. The camera
+  moves when something gets focus, so what the next beat needs may be off screen; bring it back with a click first.
+- **Quit and reopen** (`stop`, then `start` with the same `--home`) to check what was saved. The app starts for real,
+  so this is also the time for the checks unit tests cannot do.
+- Never use the user's own running copy, and stop only what you started.
+
+An app that is not Chromium inside (a native Mac app, a terminal program) cannot be driven this way: say so. A
+simulator's screen is not covered either.
 
 ## Making it good
 
@@ -174,8 +215,8 @@ queue: a holder that crashed is pushed out by itself.
 `--cdp <port|ws url> --page <part of its URL>` records a browser that is already open (an AgentCanvas tile, a
 logged-in session) instead of launching one. It sets the page to the take's layout size while recording and puts it
 back after, and emulates window focus, since a window in the background drops keys and never starts a text
-selection. Everything else is the same. To record an Electron app (Takt itself), start it with a CDP port
-(`STORYBOARD_CDP_PORT` for Takt) and give that port. An app's labels may use a thin space (U+2009) before a unit:
+selection. Everything else is the same. For an Electron app see "Not a website"; a Takt that is
+already running takes its port from `STORYBOARD_CDP_PORT`. An app's labels may use a thin space (U+2009) before a unit:
 `2.5 s` in an `aria-label` does not match a plain space, so check a `data-` attribute or `aria-valuetext` instead.
 
 ## What a bundle holds

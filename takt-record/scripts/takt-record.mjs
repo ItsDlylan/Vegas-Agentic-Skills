@@ -13,6 +13,7 @@
  * the PR's own beats. In a take, {run} becomes a stamp new to each run: a field that must be new every time.
  *
  * Options: --out <dir>  --cdp <port|url> --page <url part> (record someone's browser instead of launching one)
+ *          (a take can name its own cdp and page, one for before and one for the PR: two running apps, see electron-app.mjs)
  *          --headed  --takt-home <dir>  --no-render  --no-tighten (keep the waits: a render Takt fails after tightening)  --keep-frames
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -69,7 +70,11 @@ function loadTake(path) {
   } else if ('skip' in before) {
     if (typeof before.skip !== 'string' || !before.skip.trim()) problems.push('before.skip: say why there is nothing to show from before (it goes on a card)')
   } else {
-    if (!before.url) problems.push('before.url: a site serving the base branch (a worktree of it, staging), not the PR\'s own site')
+    if (before.cdp || take.cdp) {
+      // Two running apps (Electron): the port tells them apart, not the address.
+      if (!before.sameSite && String(before.cdp ?? '') === String(take.cdp ?? '')) problems.push('before.cdp: the same app as the PR\'s, so it would show the change; start the base branch\'s build on its own port')
+      else if (!before.cdp || !take.cdp) problems.push('cdp: give both the take and before one, each its own running app')
+    } else if (!before.url) problems.push('before.url: a site serving the base branch (a worktree of it, staging), not the PR\'s own site')
     else if (take.url && !before.sameSite && sameOrigin(before.url, take.url)) {
       problems.push(`before.url: ${before.url} is the PR's own site, so it would show the change; point it at a site on the base branch, or set sameSite: true when before.setup turns the old behaviour back on (a feature flag)`)
     }
@@ -80,8 +85,8 @@ function loadTake(path) {
   if (problems.length) throw new Error(`${path} is not a take yet:\n  ${problems.join('\n  ')}`)
 
   const sections = []
-  if (!('skip' in before)) sections.push({ key: 'before', url: before.url, setup: before.setup ?? take.setup ?? [], beats: before.beats, ref: before.ref ?? null })
-  sections.push({ key: 'pr', url: take.url, setup: take.setup ?? [], beats: take.beats })
+  if (!('skip' in before)) sections.push({ key: 'before', cdp: before.cdp, page: before.page, url: before.url, setup: before.setup ?? take.setup ?? [], beats: before.beats, ref: before.ref ?? null })
+  sections.push({ key: 'pr', cdp: take.cdp, page: take.page, url: take.url, setup: take.setup ?? [], beats: take.beats })
   return { ...take, viewport: [w, h], sections }
 }
 
@@ -136,14 +141,15 @@ function sameOrigin(a, b) {
   }
 }
 
-async function openSession(take, opts, fast) {
-  const own = !opts.cdp
+async function openSession(take, section, opts, fast) {
+  const cdp = section.cdp ?? opts.cdp
+  const own = !cdp
   const [width, height] = take.viewport
   const browser = own
     ? await launch({ headed: opts.headed, insecure: take.insecure, width, height, scale: 1920 / width })
-    : { wsUrl: await browserSocket(opts.cdp), close: async () => {} }
+    : { wsUrl: await browserSocket(cdp), close: async () => {} }
   const conn = await connect(browser.wsUrl)
-  const { sessionId } = await attachPage(conn, opts.page)
+  const { sessionId } = await attachPage(conn, section.page ?? opts.page)
   const page = pageOf(conn, sessionId)
   await page.send('Page.enable')
   // A window without the OS's focus drops keys and never starts a text selection.
@@ -161,11 +167,23 @@ async function openSession(take, opts, fast) {
       await page.send('Page.removeScriptToEvaluateOnNewDocument', { identifier }).catch(() => {})
       await driver.takt('off').catch(() => {})
       await page.send('Emulation.clearDeviceMetricsOverride').catch(() => {})
+      await page.send('Emulation.setFocusEmulationEnabled', { enabled: false }).catch(() => {})
     }
     conn.close()
     await browser.close()
   }
   return { page, driver, close }
+}
+
+/** The section's page: the one already open, or (when before and the PR are two running apps) its own. */
+async function sessionFor(take, section, opts, fast, open, onOpen) {
+  const key = section.cdp ?? ''
+  if (!open.has(key)) {
+    const session = await openSession(take, section, opts, fast)
+    open.set(key, session)
+    onOpen?.(session)
+  }
+  return open.get(key)
 }
 
 const verbOf = (a) => VERBS.find((v) => v in a)
@@ -266,13 +284,14 @@ const tally = (beats) => {
 
 async function rehearse(takePath, opts) {
   const take = loadTake(takePath)
-  const { driver, close } = await openSession(take, opts, true)
+  const open = new Map()
   const t0 = Date.now()
   const now = () => Date.now() - t0
   try {
     const beats = []
     for (const section of take.sections) {
       console.log(SECTION_NAME[section.key])
+      const { driver } = await sessionFor(take, section, opts, true, open)
       await setUp(driver, section, console.log)
       beats.push(...(await playBeats(driver, section, [], { now, log: console.log, n0: beats.length, navigations: [] })))
     }
@@ -284,7 +303,7 @@ async function rehearse(takePath, opts) {
     console.log(`Rehearsal: ${passed === total ? `all ${total} checks pass` : `${total - passed} of ${total} checks failed`} (${lines.join(', ')})`)
     return passed === total ? 0 : 1
   } finally {
-    await close()
+    for (const s of open.values()) await s.close()
   }
 }
 
@@ -321,14 +340,16 @@ async function record(takePath, opts) {
     console.log(`Voice: ${voice ?? 'the system voice'}, ${clock(clips.reduce((s, c) => s + (c?.ms ?? 0), 0))} said over ${allBeats.length} beats`)
   }
 
-  const { page, driver, close } = await openSession(take, opts, false)
+  const open = new Map()
+  let page
+  let driver
   const frames = []
   const writes = []
   // The cut between the sections: the PR's setup runs off camera there, and the recording's clock skips it.
   const pauses = []
   let t0 = 0
-  page.on('Page.screencastFrame', (f) => {
-    page.send('Page.screencastFrameAck', { sessionId: f.sessionId }).catch(() => {})
+  const collect = ({ page: from }) => from.on('Page.screencastFrame', (f) => {
+    from.send('Page.screencastFrameAck', { sessionId: f.sessionId }).catch(() => {})
     const at = f.metadata?.timestamp ? f.metadata.timestamp * 1000 : Date.now()
     if (pauses.some((p) => at > p.from && (p.to === null || at < p.to))) return
     const skipped = pauses.filter((p) => p.to !== null && p.to <= at).reduce((s, p) => s + p.to - p.from, 0)
@@ -357,6 +378,7 @@ async function record(takePath, opts) {
         pauses.push(pause)
         await page.send('Page.stopScreencast')
       }
+      ;({ page, driver } = await sessionFor(take, section, opts, false, open, collect))
       await setUp(driver, section, console.log)
       await driver.moveTo(driver.at.x, driver.at.y)
       await driver.takt('at', driver.at.x, driver.at.y)
@@ -376,7 +398,7 @@ async function record(takePath, opts) {
     await page.send('Page.stopScreencast')
     await sleep(300)
   } finally {
-    await close()
+    for (const s of open.values()) await s.close()
   }
   await Promise.all(writes)
 

@@ -11,11 +11,11 @@ export async function pickVoice(wanted) {
   const list = await run('say', ['-v', '?'])
   const voices = list
     .split('\n')
-    .map((line) => /^(.+?)\s{2,}([a-z]{2}_[A-Z]{2})\s+#/.exec(line))
+    .map((line) => /^(.+?)\s+([a-z]{2}_[A-Z]{2})\s+#/.exec(line))
     .filter(Boolean)
     .map(([, name, locale]) => ({ name: name.trim(), locale }))
   if (wanted) {
-    const found = voices.find((v) => v.name.toLowerCase() === wanted.toLowerCase())
+    const found = voices.find((v) => v.name.toLowerCase() === wanted.toLowerCase()) ?? voices.find((v) => v.name.toLowerCase().startsWith(`${wanted.toLowerCase()} (`))
     if (found) return { name: found.name, note: null }
     return { name: best(voices), note: `the voice "${wanted}" is not installed` }
   }
@@ -27,7 +27,8 @@ function best(voices) {
   return (
     en.find((v) => /\(Premium\)/.test(v.name))?.name ??
     en.find((v) => /\(Enhanced\)/.test(v.name))?.name ??
-    voices.find((v) => v.name === 'Samantha')?.name ??
+    // Newer macOS lists her as "Samantha (English (US))".
+    voices.find((v) => /^Samantha( \(|$)/.test(v.name))?.name ??
     en[0]?.name ??
     null
   )
