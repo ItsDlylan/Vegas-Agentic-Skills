@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 /**
- * Runs an Electron app to record: sandboxed, on a virtual display of its own, muted, never in front of the user.
+ * Runs an Electron app to record: sandboxed, on a virtual display, muted, never in front of the user. There is one
+ * display, "Takt record": the first start opens it, every later start in any session uses it, and stop leaves it open.
  * See "Not a website: an Electron app" in ../SKILL.md. macOS only.
  *
  *   electron-app.mjs start <app dir> --port <cdp port> --home <sandbox dir> [--env K=V ...] [-- <args for the app>]
- *   electron-app.mjs stop --home <sandbox dir>
+ *   electron-app.mjs stop --home <sandbox dir>            quit the app; the display stays for the next start
+ *   electron-app.mjs display-stop                         close the display; refused while an app is on it
  *   electron-app.mjs eval --home <sandbox dir> "<js>"      run JS in the app's window: explore, or seed state
  *   electron-app.mjs shot --home <sandbox dir> <out.png>   a picture of the window
  *
@@ -12,7 +14,7 @@
  * <sandbox dir>/home, so files it keeps under ~ are not the user's. Options: --page <url part>, --scale <n> (1.2).
  */
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdirSync, openSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, openSync, readFileSync, realpathSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -50,6 +52,71 @@ function displayTool() {
   return bin
 }
 
+const SHARED = join(tmpdir(), 'takt-record-display.json')
+const readShared = () => {
+  try {
+    const d = JSON.parse(readFileSync(SHARED, 'utf8'))
+    // The pid may belong to something else by now.
+    return execFileSync('ps', ['-o', 'command=', '-p', String(d.pid)], { encoding: 'utf8' }).includes('takt-record-display') ? d : null
+  } catch { return null }
+}
+const appRuns = (home) => {
+  try {
+    const s = readState(home)
+    // No pid yet: it is still opening its window, which start waits 60 s for.
+    return s.pid ? listener(s.port) === s.pid : Date.now() - statSync(stateFile(home)).mtimeMs < 70_000
+  } catch { return false }
+}
+
+/** Several agents may start apps at once, so one at a time looks at the display. */
+async function withDisplayLock(fn) {
+  const lock = `${SHARED}.lock`
+  for (;;) {
+    try { mkdirSync(lock); break } catch (err) {
+      if (err.code !== 'EEXIST') throw err
+      // Opening a display takes at most 5 s: an older lock was left by a start that was killed.
+      try { if (Date.now() - statSync(lock).mtimeMs > 20_000) rmdirSync(lock) } catch { /* released just now */ }
+      await sleep(100)
+    }
+  }
+  try { return await fn() } finally { rmdirSync(lock) }
+}
+
+/** The id of the one display, opened if it is not there. `home` is noted as an app that uses it. */
+function useDisplay(home) {
+  return withDisplayLock(async () => {
+    let d = readShared()
+    if (!d) {
+      const out = join(tmpdir(), 'takt-record-display.id')
+      rmSync(out, { force: true })
+      const proc = spawn(displayTool(), ['2560', '1440'], { detached: true, stdio: ['ignore', openSync(out, 'w'), openSync(`${out}.log`, 'w')] })
+      proc.unref()
+      let id = ''
+      for (let i = 0; i < 50 && !id; i++) { await sleep(100); id = readFileSync(out, 'utf8').trim() }
+      if (!id) {
+        proc.kill()
+        throw new Error(`The virtual display did not start; see ${out}.log`)
+      }
+      d = { pid: proc.pid, id, homes: [] }
+    }
+    d.homes = [...new Set([...d.homes, home])]
+    writeFileSync(SHARED, JSON.stringify(d))
+    return d.id
+  })
+}
+
+function displayStop() {
+  return withDisplayLock(async () => {
+    const d = readShared()
+    if (!d) return console.log('No display is open')
+    const busy = d.homes.filter(appRuns)
+    if (busy.length) throw new Error(`The display is in use by the app in ${busy.join(', ')}`)
+    process.kill(d.pid)
+    rmSync(SHARED)
+    console.log('Display closed')
+  })
+}
+
 async function start(opts) {
   const app = resolve(opts._[0] ?? '.')
   const port = Number(opts.port)
@@ -60,21 +127,16 @@ async function start(opts) {
   const home = resolve(opts.home)
   mkdirSync(join(home, 'home'), { recursive: true })
 
-  const out = join(home, 'display.id')
-  rmSync(out, { force: true })
-  const display = spawn(displayTool(), ['2560', '1440', String(port)], { detached: true, stdio: ['ignore', openSync(out, 'w'), openSync(`${out}.log`, 'w')] })
-  display.unref()
-  let id = ''
-  for (let i = 0; i < 50 && !id; i++) { await sleep(100); id = readFileSync(out, 'utf8').trim() }
-  if (!id) throw new Error('The virtual display did not start')
-  writeFileSync(stateFile(home), JSON.stringify({ port, display: display.pid, page: opts.page ?? null }))
+  const id = await useDisplay(home)
+  writeFileSync(stateFile(home), JSON.stringify({ port, page: opts.page ?? null }))
 
   const log = join(home, 'app.log')
   const electron = join(realpathSync(join(app, 'node_modules/electron')), 'dist/Electron.app')
   const env = [`HOME=${join(home, 'home')}`, `TAKT_DISPLAY_ID=${id}`, `NODE_OPTIONS=--require=${join(HERE, 'hook.cjs')}`, ...opts.env]
+  // Apps share the display, so one can cover another: Chromium must keep painting a covered window.
   // `open -g` keeps the user's app in front; running the binary directly would not.
   execFileSync('open', ['-g', '-n', '-a', electron, '--stdout', log, '--stderr', log, ...env.flatMap((e) => ['--env', e]),
-    '--args', app, '--use-mock-keychain', `--remote-debugging-port=${port}`, `--force-device-scale-factor=${opts.scale ?? 1.2}`, ...opts.args])
+    '--args', app, '--use-mock-keychain', `--remote-debugging-port=${port}`, '--disable-backgrounding-occluded-windows', `--force-device-scale-factor=${opts.scale ?? 1.2}`, ...opts.args])
   let pages = []
   for (let i = 0; i < 120 && !pages.length; i++) {
     await sleep(500)
@@ -82,7 +144,7 @@ async function start(opts) {
     pages = list.filter((p) => p.type === 'page' && !p.url.startsWith('devtools://') && p.url !== 'about:blank')
   }
   const pid = listener(port)
-  writeFileSync(stateFile(home), JSON.stringify({ port, display: display.pid, pid, page: opts.page ?? null }))
+  writeFileSync(stateFile(home), JSON.stringify({ port, pid, page: opts.page ?? null }))
   if (!pages.length) throw new Error(`The app opened no window in 60 s; see ${log}`)
   console.log(`Running: pid ${pid}, CDP port ${port}, display ${id}\n${pages.map((p) => `  ${p.url}`).join('\n')}\nLog: ${log}`)
 }
@@ -95,6 +157,7 @@ async function stop(opts) {
     for (let i = 0; i < 50 && alive(s.pid); i++) await sleep(100)
     if (alive(s.pid)) process.kill(s.pid, 'SIGKILL')
   }
+  // An app started by an older version of this script has a display of its own.
   if (s.display && alive(s.display)) process.kill(s.display)
   rmSync(stateFile(resolve(opts.home)))
   console.log('Stopped')
@@ -115,6 +178,7 @@ const opts = parse(process.argv.slice(3))
 const commands = {
   start: () => start(opts),
   stop: () => stop(opts),
+  'display-stop': displayStop,
   eval: () => onPage(opts, async (page) => {
     const { result, exceptionDetails } = await page.send('Runtime.evaluate', { expression: opts._[0], awaitPromise: true, returnByValue: true })
     if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text)
