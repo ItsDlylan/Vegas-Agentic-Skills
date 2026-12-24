@@ -137,7 +137,8 @@ for a claim nothing on screen spells out in words (an insert that got longer:
 
 An Electron window is a Chromium page, so the same recorder plays it: run the app with a debugging port and give the
 take that port. Do not report an Electron app as impossible to record. Two builds run side by side, the base branch
-and the PR, each sandboxed on a virtual display of its own, muted, and never in front of the user (macOS).
+and the PR, each sandboxed, muted, and never in front of the user (macOS). All apps share one virtual display,
+"Takt record".
 
 ```bash
 E=~/.claude/skills/takt-record/scripts/electron-app.mjs
@@ -147,6 +148,7 @@ node $E start <PR worktree>   --port 9373 --home <scratch>/sb-pr   [--env K=V ..
 node $E eval --home <scratch>/sb-pr "document.title"    # explore and find selectors
 node $E shot --home <scratch>/sb-pr window.png          # look at it
 node $E stop --home <scratch>/sb-main                   # both, when the take is done
+node $E display-stop                                    # only when the user asks: see below
 ```
 
 The take names the running apps in place of sites. Leave `url` out, so the window is not reloaded:
@@ -156,6 +158,9 @@ The take names the running apps in place of sites. Leave `url` out, so the windo
   "before": { "cdp": "9371", "page": "index.html", "ref": "main", "beats": [] } }
 ```
 
+- **Leave the display open.** The first `start` opens it, later ones reuse it, in every session, and `stop` quits only
+  the app. Opening or closing a display makes the user's screens rearrange, so relaunch as often as you need and do not
+  run `display-stop` to tidy up. It refuses while any app is on the display.
 - **Sandbox the data.** `start` gives the app its own `HOME`. An app that keeps data elsewhere needs its own override
   too: for AgentCanvas `--env AGENTCANVAS_USER_DATA_DIR=<scratch>/sb-pr/ud`, and build with `AGENTCANVAS_OWNER_BUILD=1`.
 - **Reset before every rehearsal and take.** Nothing reloads, so what one run made is still there in the next. Keep a

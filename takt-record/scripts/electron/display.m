@@ -1,6 +1,6 @@
 // display <width> <height> <serial>
 // One virtual display (CoreGraphics' CGVirtualDisplay) that exists only while this process runs. Prints its id.
-// A window alone on its own display is never covered, so Chromium keeps painting it while the user works.
+// electron-app.mjs keeps one of these for every app it starts, so displays do not come and go while the user works.
 #import <Cocoa/Cocoa.h>
 #import <CoreGraphics/CoreGraphics.h>
 @interface CGVirtualDisplayDescriptor : NSObject
