@@ -160,7 +160,7 @@ async function openSession(take, section, opts, fast) {
   const source = overlaySource({ hide: [...DEFAULT_HIDE, ...(take.hide ?? [])], redact: take.redact ?? [] })
   const { identifier } = await page.send('Page.addScriptToEvaluateOnNewDocument', { source })
   await page.send('Runtime.evaluate', { expression: source })
-  const driver = new Driver(page, { viewport: { width, height }, seed: take.title, fast })
+  const driver = new Driver(page, { viewport: { width, height }, seed: take.title, fast, outlines: take.outlines !== false })
   await driver.init()
   const close = async () => {
     if (!own) {

@@ -374,7 +374,7 @@ async function waitForWords(api, log, timeoutMs = 240_000) {
   return false
 }
 
-async function waitForRender(api, jobId, log, timeoutMs = 20 * 60_000) {
+export async function waitForRender(api, jobId, log, timeoutMs = 20 * 60_000) {
   let shown = -1
   let said = ''
   for (let end = Date.now() + timeoutMs; Date.now() < end; await sleep(2000)) {

@@ -1,6 +1,6 @@
 ---
 name: takt-record
-description: Records a narrated, checked video of a web or Electron app working (first as it was before the change, then with it), then hands it to Takt (the user's video editor) to title, tighten and render, so the user can verify the work by watching it. Use when the user asks for a video, recording, walkthrough, demo or "show me it working" of a change, PR or feature in a browser, says "record your browser", "verify in Takt" or "QA video", or when they review your notes on such a video in Takt. For a video of one feature for a client, in the user's own voice, use takt-record-for-clients.
+description: Records a narrated, checked video of a web or Electron app working (first as it was before the change, then with it), then hands it to Takt (the user's video editor) to title, tighten and render, so the user can verify the work by watching it. Use when the user asks for a video, recording, walkthrough, demo or "show me it working" of a change, PR or feature in a browser, says "record your browser", "verify in Takt" or "QA video", or when they review your notes on such a video in Takt. For a scripted product demo with generated scenes, or a video for a client, use takt-record-demo.
 ---
 
 # Takt record
@@ -98,7 +98,8 @@ Run it from the repo of the change: the bundle and the Takt project are named af
   `narrate: false`, `voiceClips` (a folder of `voice-<n>.wav`, one per beat numbered through both sections, spoken
   elsewhere, such as a cloned voice in Takt; they time the beats instead of `say`; `voiceName` labels them),
   `audience: "client"` (for someone outside the team: no title card, section labels or end card in Takt, only the
-  check callouts; see takt-record-for-clients), `insecure: true` (an untrusted local HTTPS certificate), `project`
+  check callouts; for a scripted demo use takt-record-demo), `outlines: false`
+  (no green outline on what a check looked at; a failure still shows red), `insecure: true` (an untrusted local HTTPS certificate), `project`
   (the Takt project's name).
 - A beat: `say` (one line), `do` (actions, in order), `check` (claims), `holdMs` (extra time on screen after).
 - `{run}` anywhere in the take becomes a stamp new to each run, for a value the app refuses twice: a sign-up's
