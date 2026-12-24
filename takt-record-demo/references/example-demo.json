@@ -1,0 +1,38 @@
+{
+  "title": "Split orders in Example Shop",
+  "project": "Example Shop: split orders (demo)",
+  "voice": "me",
+  "theme": { "background": "#0f1720", "accent": "#36b37e" },
+  "app": {
+    "url": "http://shop.test/orders",
+    "setup": [{ "type": "label=Email", "text": "owner@example.com" }, { "type": "label=Password", "text": "password" }, { "press": "Enter" }, { "waitForUrl": "/orders" }]
+  },
+  "scenes": [
+    { "graphic": "title", "title": "Ship one order in two parts", "subtitle": "Example Shop", "say": "When one item is out of stock, Example Shop can send the rest of the order today." },
+    {
+      "screen": "Splitting the order",
+      "beats": [
+        {
+          "say": "Open the order, and choose Split shipment.",
+          "do": [{ "click": "text=Order 1001", "at": "Open the order" }, { "click": "text=Split shipment", "at": "Split shipment" }],
+          "check": [{ "see": "text=Shipment 2", "label": "Second shipment" }],
+          "zoom": true
+        },
+        {
+          "say": "The customer pays for shipping once, and gets a tracking number for each box.",
+          "check": [{ "count": ".tracking-number", "is": 2, "label": "Two tracking numbers" }],
+          "show": [{ "kind": "callout", "title": "Shipping charged once", "at": "shipping once" }],
+          "holdMs": 800
+        }
+      ]
+    },
+    {
+      "graphic": "flow",
+      "heading": "What happens to the order",
+      "items": [{ "text": "Order 1001", "detail": "3 items", "at": "one order" }, { "text": "Box 1", "detail": "Ships today", "at": "leaves today" }, { "text": "Box 2", "detail": "Ships when restocked", "at": "follows" }],
+      "say": "So one order becomes two boxes. The first leaves today, and the second follows when the item is back.",
+      "do": [{ "goto": "/orders" }]
+    },
+    { "graphic": "end", "title": "Split shipment is on every open order", "subtitle": "Orders, then Split shipment", "say": "You'll find Split shipment on every open order." }
+  ]
+}

@@ -62,7 +62,7 @@ async function start(opts) {
 
   const out = join(home, 'display.id')
   rmSync(out, { force: true })
-  const display = spawn(displayTool(), ['2560', '1440', String(port)], { detached: true, stdio: ['ignore', openSync(out, 'w'), 'inherit'] })
+  const display = spawn(displayTool(), ['2560', '1440', String(port)], { detached: true, stdio: ['ignore', openSync(out, 'w'), openSync(`${out}.log`, 'w')] })
   display.unref()
   let id = ''
   for (let i = 0; i < 50 && !id; i++) { await sleep(100); id = readFileSync(out, 'utf8').trim() }

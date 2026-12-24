@@ -43,7 +43,8 @@ export function checkLabel(c) {
 }
 
 export class Driver {
-  constructor(page, { viewport, seed = 'take', fast = false }) {
+  constructor(page, { viewport, seed = 'take', fast = false, outlines = true }) {
+    this.outlines = outlines
     this.page = page
     this.viewport = viewport
     this.fast = fast
@@ -346,7 +347,7 @@ export class Driver {
     }
     const label = c.label ?? checkLabel(c)
     if (!this.fast) {
-      if (last.box) await this.takt('flash', last.box, last.pass)
+      if (last.box && (this.outlines || !last.pass)) await this.takt('flash', last.box, last.pass)
       else if (!last.pass) await this.takt('fail', last.saw !== undefined ? `${label}: saw “${last.saw}”` : label)
     }
     return {
