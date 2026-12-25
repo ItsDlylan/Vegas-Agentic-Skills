@@ -130,6 +130,18 @@ agent-browser --headed --session mytask close             # Close browser
 4. Re-snapshot after navigation or significant DOM changes
 5. **Always close when done**: `agent-browser --headed --session mytask close`
 
+## When a command fails
+
+| Message | Cause | Do this |
+|---|---|---|
+| `ERR_CERT_…` | self-signed certificate on `localhost` or `*.test` | add `--ignore-https-errors` to the first `open` (local sites only) |
+| `is covered by <…>` | a fixed bar, dialog or toast sits on top; the click did not happen | dismiss it with its own button, or remove a developer toolbar with `eval`, then click again |
+| `Unknown ref` | the page re-rendered after the snapshot | `wait --text "…"`, then a new `snapshot -i` |
+| `Cannot read properties of undefined` in `eval` | the element is not rendered yet | `wait --text "…"` before the `eval` |
+| `Unknown command: --session …` | flags held in a zsh variable | use a function: `ab() { agent-browser --session x "$@"; }` |
+
+These errors are only in the command's output, so never send a `click` or `fill` to `/dev/null`.
+
 ## Commands
 
 ### Navigation
@@ -290,7 +302,9 @@ agent-browser dialog dismiss        # Dismiss dialog
 ### JavaScript
 ```bash
 agent-browser eval "document.title"   # Run JavaScript
+agent-browser eval "(() => { const rows = document.querySelectorAll('tr'); return rows.length })()"
 ```
+Wrap anything with a `const` or `let` in a function like the second line. Top-level names stay declared in the page, so the next `eval` that reuses one fails with "has already been declared".
 
 ## Example: Form submission
 
