@@ -2,16 +2,31 @@
  * The screencast frames into a 1080p 30 fps H.264 file with the voice under it. Chromium sends a frame only when the
  * page repaints, so each frame is held until the next one; a still page costs nothing while recording.
  */
-import { writeFileSync } from 'node:fs'
+import { renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { run } from './util.mjs'
 
 /** A path as ffconcat reads it: single-quoted, a quote inside closed, escaped and reopened. */
 const quote = (path) => `'${path.replace(/'/g, "'\\''")}'`
 
-/** frames: { name, ms } in recording ms; voice: { path, atMs }[]. Writes narration.wav and screen.mp4 in `dir`. */
+/** Cuts the frames that show a whole window down to the page, `page` of the frame's width, 16:9, from the top left. */
+async function cropToPage(frames, framesDir, ffmpeg) {
+  const left = frames.filter((f) => f.page)
+  const worker = async () => {
+    for (let f = left.pop(); f; f = left.pop()) {
+      const file = join(framesDir, f.name)
+      const crop = `crop=floor(iw*${f.page}/2)*2:floor(iw*${f.page}*9/32)*2:0:0`
+      await run(ffmpeg, ['-v', 'error', '-y', '-i', file, '-vf', crop, '-q:v', '2', '-threads', '1', '-update', '1', `${file}.page.jpg`])
+      renameSync(`${file}.page.jpg`, file)
+    }
+  }
+  await Promise.all([worker(), worker(), worker()])
+}
+
+/** frames: { name, ms, page } in recording ms; voice: { path, atMs }[]. Writes narration.wav and screen.mp4 in `dir`. */
 export async function assemble({ dir, framesDir, frames, endMs, voice, ffmpeg }) {
   if (!frames.length) throw new Error('The browser sent no frames: nothing was recorded')
+  await cropToPage(frames, framesDir, ffmpeg)
   const sorted = [...frames].sort((a, b) => a.ms - b.ms)
   const start = Math.max(0, sorted.findLastIndex((f) => f.ms <= 0))
   const shown = sorted.slice(start).map((f, i) => ({ ...f, ms: i === 0 ? 0 : f.ms }))

@@ -260,14 +260,18 @@ async function handOff(bundle, events, window, name, { render, tighten = true, l
       durationMs: 3500
     })
   }
-  for (const g of graphics) await api('graphic/add', g)
+  const badges = []
+  for (const g of graphics) {
+    const { graphic } = await api('graphic/add', g)
+    if (g.kind === 'badge') badges.push(graphic.id)
+  }
   log(client ? `Added ${graphics.length} graphics: the check callouts (a client video: no title, labels or end card)` : `Added ${graphics.length} graphics: the title, ${(events.sections ?? []).length ? 'the before and after labels, ' : ''}${checks.length} checks and the end card`)
 
   const words = tighten && (await waitForWords(api, log))
   if (!tighten) {
     log('Left the waits in (--no-tighten)')
   } else if (words) {
-    const t = await api('footage/tighten', { longerThanMs: 1500, keepMs: 700 })
+    const t = await tightenSections(api, client ? [] : (events.sections ?? []), badges)
     log(`Tightened ${t.pauses + t.deadAir} waits (${(t.removedMs / 1000).toFixed(1)} s out)`)
   } else {
     log('No transcript yet, so the waits were left in: tighten them in Takt once it is ready')
@@ -320,6 +324,28 @@ function folderName(name) {
       .slice(0, 100)
       .trim() || 'Untitled'
   )
+}
+
+/**
+ * Cuts the long waits one section at a time, last first so the earlier times still hold. A badge keeps its length when
+ * the recording under it gets shorter, so each is then set to where its section starts and ends now.
+ */
+export async function tightenSections(api, sections, badges) {
+  const waits = { longerThanMs: 1500, keepMs: 700 }
+  if (!sections.length) return api('footage/tighten', waits)
+  const total = { pauses: 0, deadAir: 0, removedMs: 0 }
+  const lengths = []
+  for (const [i, sec] of [...sections.entries()].reverse()) {
+    const t = await api('footage/tighten', { ...waits, fromMs: sec.startMs, ...(i + 1 < sections.length ? { toMs: sec.endMs } : {}) })
+    for (const k of Object.keys(total)) total[k] += t[k]
+    lengths[i] = sec.endMs - sec.startMs - t.removedMs
+  }
+  let atMs = sections[0].startMs
+  for (const [i, durationMs] of lengths.entries()) {
+    await api('graphic/update', { graphicId: badges[i], atMs, durationMs: Math.max(1, durationMs) })
+    atMs += durationMs
+  }
+  return total
 }
 
 /**

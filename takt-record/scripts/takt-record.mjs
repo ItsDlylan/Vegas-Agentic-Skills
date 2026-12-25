@@ -354,13 +354,16 @@ async function record(takePath, opts) {
     if (pauses.some((p) => at > p.from && (p.to === null || at < p.to))) return
     const skipped = pauses.filter((p) => p.to !== null && p.to <= at).reduce((s, p) => s + p.to - p.from, 0)
     const name = `f${String(frames.length).padStart(6, '0')}.jpg`
-    frames.push({ name, ms: Math.round(at - t0 - skipped) })
+    // After a reload an Electron app sends its whole window, with the page in the top left corner.
+    const window = f.metadata?.deviceWidth ?? 0
+    const page = window > take.viewport[0] * 1.01 ? take.viewport[0] / window : null
+    frames.push({ name, ms: Math.round(at - t0 - skipped), page })
     writes.push(writeFile(join(framesDir, name), Buffer.from(f.data, 'base64')))
   })
   const now = () => Date.now() - t0 - pauses.reduce((s, p) => s + (p.to ?? Date.now()) - p.from, 0)
   const screencast = async () => {
     const had = frames.length
-    await page.send('Page.startScreencast', { format: 'jpeg', quality: 92, maxWidth: 2560, maxHeight: 1440, everyNthFrame: 1 })
+    await page.send('Page.startScreencast', { format: 'jpeg', quality: 92, maxWidth: 3840, maxHeight: 2160, everyNthFrame: 1 })
     for (let i = 0; i < 15 && frames.length === had; i++) await sleep(100)
     if (frames.length === had) await driver.mouse('mouseMoved', driver.at.x + 1, driver.at.y)
     await sleep(LEAD_IN_MS)
