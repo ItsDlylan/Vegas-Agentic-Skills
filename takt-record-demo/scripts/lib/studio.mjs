@@ -36,7 +36,7 @@ function writeScene(files, demo, at) {
   if ('screen' in scene) copyFileSync(join(PAGES, 'screen', 'index.html'), join(files.dir, 'index.html'))
   else {
     const { do: _do, say: _say, seed: _seed, file, ...shown } = scene
-    Object.assign(props, shown, { cues: cuesOf(at), opens: at.startMs === 0, closes: at.last })
+    Object.assign(props, shown, { cues: cuesOf(at), opens: at.startMs === 0, closes: at.last, afterCard: at.afterCard, beforeCard: at.beforeCard })
     for (const key of ['image', 'logo']) {
       if (!scene[key]) continue
       mkdirSync(files.assets, { recursive: true })
@@ -105,6 +105,9 @@ export async function lay(demo, bundle, { taktHome, log = console.log } = {}) {
   const events = JSON.parse(readFileSync(join(bundle, 'events.json'), 'utf8'))
   const scenes = placed(demo, events)
   scenes.at(-1).last = true
+  // Between two cards the panel stays: sliding it away would show the recording for a moment.
+  const card = (s) => s && 'graphic' in s.scene && s.scene.graphic !== 'html'
+  scenes.forEach((s, i) => { s.afterCard = card(s) && card(scenes[i - 1]); s.beforeCard = card(s) && card(scenes[i + 1]) })
   const { api, project, created, window } = await openProject(demo, { taktHome })
   log(`${created ? 'Made' : 'Opened'} the Takt project "${project.name}" in the background`)
   const old = await earlier(api, demo, project)
