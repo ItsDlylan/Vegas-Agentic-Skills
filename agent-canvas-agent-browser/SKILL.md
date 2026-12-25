@@ -78,13 +78,13 @@ The `agent-browser` daemon is **shared across all agents**, and its default/"con
 **Fix: bind an isolated NAMED session to your port** and pass it on *every* command. A unique `--session` name forces a fresh connection to your `--cdp` port instead of reusing the contaminated default — no `close --all`, no disruption to anyone:
 
 ```bash
-S="--cdp $CDP_PORT --session mytile-$$"     # unique per run
-npx agent-browser $S get url                 # now returns YOUR host
-npx agent-browser $S snapshot -i
-npx agent-browser $S fill @e10 "..."
+tile() { npx agent-browser --cdp "$CDP_PORT" --session mytile-1 "$@"; }   # pick a name unique to your task
+tile get url                 # now returns YOUR host
+tile snapshot -i
+tile fill @e10 "..."
 ```
 
-⚠️ In **zsh**, an unquoted `$S` is NOT word-split — pass the flags inline (`npx agent-browser --cdp $CDP_PORT --session mytile-1 get url`) or use a bash array, or `${=S}`. If you see `Unknown command: --cdp ... --session ...`, that's the zsh word-split gotcha, not a bad flag.
+Use a function, not a variable: zsh passes `$S` holding several flags as one word, and agent-browser answers `Unknown command: --cdp ...`. Define the function again in each Bash call, because functions do not carry over.
 
 ## 🛑 CRITICAL: NEVER run `agent-browser close --all` without explicit permission
 
@@ -96,7 +96,7 @@ npx agent-browser $S fill @e10 "..."
 
 1. **Just `connect`.** `npx agent-browser connect $CDP_PORT` re-points the daemon at your tile on its own — you do NOT need to close anything first.
 2. **Pass `--cdp` on every command.** `npx agent-browser --cdp $CDP_PORT snapshot -i` talks only to YOUR tile and never touches the shared default session, so it can't disturb another agent.
-3. **Use an isolated named session** when the daemon is stuck on another agent's tile: `npx agent-browser --cdp $CDP_PORT --session mytile-$$ <cmd>` (see "Recovery" above). This replaces every reason you might reach for `close --all`.
+3. **Use an isolated named session** when the daemon is stuck on another agent's tile: `npx agent-browser --cdp $CDP_PORT --session mytile-1 <cmd>` (see "Recovery" above). This replaces every reason you might reach for `close --all`.
 4. **Close one specific tile by id**, never all of them: `curl -s -X POST $AGENT_CANVAS_API/api/browser/close -H 'Content-Type: application/json' -d '{"sessionId":"<your-sessionId>"}'`.
 
 This rule overrides any `close --all` shown in the examples below — those are legacy and must not be copied verbatim.
