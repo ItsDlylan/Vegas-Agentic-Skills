@@ -149,5 +149,11 @@ export function cuesOf({ scene, startMs, durationMs, beats }) {
   const lead = played.startMs - startMs
   const span = played.voiceMs || durationMs - lead
   const n = scene.items?.length ?? 0
-  return (scene.items ?? []).map((item, i) => Math.round(lead + (item.at ? Math.max(0, phraseAt(scene.say, item.at, played.voiceMs) - 150) : 500 + (i * span * 0.75) / n)))
+  // A point never comes in before the one above it.
+  let previous = -Infinity
+  return (scene.items ?? []).map((item, i) => {
+    const wanted = item.at ? Math.max(0, phraseAt(scene.say, item.at, played.voiceMs) - 150) : 500 + (i * span * 0.75) / n
+    previous = Math.max(previous + 350, Math.round(lead + wanted))
+    return previous
+  })
 }

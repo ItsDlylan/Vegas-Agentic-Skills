@@ -140,8 +140,8 @@
     }
 
     const D = VS.durationMs
-    if (!p.opens) tl.fromTo('#panel', { yPercent: 100 }, { yPercent: 0, duration: 0.45, ease: 'power3.out' }, 0)
-    if (!p.closes) tl.to('#panel', { yPercent: -100, duration: 0.4, ease: 'power3.in' }, seconds(VS.key('out', D - 400)))
+    if (!p.opens && !p.afterCard) tl.fromTo('#panel', { yPercent: 100 }, { yPercent: 0, duration: 0.45, ease: 'power3.out' }, 0)
+    if (!p.closes && !p.beforeCard) tl.to('#panel', { yPercent: -100, duration: 0.4, ease: 'power3.in' }, seconds(VS.key('out', D - 400)))
     VS.gsap(tl)
   })
 </script>
