@@ -53,40 +53,99 @@ function writeScene(files, demo, at) {
   writeFileSync(files.meta, `${JSON.stringify({ ...meta, overlay: true, layout: 'responsive', props }, null, 2)}\n`)
 }
 
-/** The camera moves the demo asks for: `zoom` on a beat closes in on everything its actions and checks touched. */
-export function zooms(scenes, viewport, log = () => {}) {
-  return scenes.flatMap(({ beats }) =>
-    beats.flatMap(({ zoom, played }) => {
-      if (!zoom) return []
-      const boxes = [...played.actions, ...played.checks].flatMap((x) => (x.box?.width ? [x.box] : []))
-      if (!boxes.length) return []
-      const left = clamp(Math.min(...boxes.map((b) => b.x)) / viewport.width, 0, 0.98)
-      const top = clamp(Math.min(...boxes.map((b) => b.y)) / viewport.height, 0, 0.98)
-      const right = clamp(Math.max(...boxes.map((b) => b.x + b.width)) / viewport.width, left + 0.01, 1)
-      const bottom = clamp(Math.max(...boxes.map((b) => b.y + b.height)) / viewport.height, top + 0.01, 1)
-      // Closer than this would cut off part of what the beat is about.
-      const fits = 0.95 / Math.max(right - left, bottom - top)
-      if (fits < (typeof zoom === 'number' ? zoom : 1.25)) log(`Beat ${played.n}: what it touches spans too much of the screen for this zoom${fits < 1.25 ? ', so it stays wide' : `, so it zooms ${fits.toFixed(2)}×`}`)
-      if (fits < 1.25) return []
-      const scale = typeof zoom === 'number' ? Math.min(zoom, fits) : clamp(0.6 / Math.max(right - left, bottom - top), 1.25, 1.8)
-      const fromMs = Math.max(played.startMs, (played.actions[0]?.startMs ?? played.startMs) - 300)
-      return [{ fromMs: Math.round(fromMs), toMs: Math.round(played.endMs - 150), scale: Number(scale.toFixed(2)), target: { kind: 'box', box: { x: left, y: top, w: right - left, h: bottom - top } } }]
-    })
-  )
+/** What the viewer watches while these play: the camera goes to each in turn. */
+const WATCHED = new Set(['click', 'rightClick', 'drag', 'hover', 'type', 'select', 'upload', 'look'])
+/** These move the page itself, so the camera lets go of what it held before them. */
+const PAGE_MOVES = new Set(['goto', 'scroll'])
+/** The camera sets off this long before the action, and a shot shorter than SHOT_MS joins the next one. */
+const LEAD_MS = 450
+const SHOT_MS = 800
+/** Two shots this close pan from one to the next; further apart, the picture goes wide between them. */
+const PAN_MS = 1500
+/** A field is as wide as the page, and the words are at its start: a typing shot frames this much of it. */
+const TYPED_SHARE = 0.3
+const [LEAST, USUAL, MOST] = [1.25, 1.6, 2.2]
+
+const unionOf = (a, b) => {
+  const [x, y] = [Math.min(a.x, b.x), Math.min(a.y, b.y)]
+  return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y }
+}
+/** The closest a shot can go without cutting off its box. */
+const fitOf = (box) => 0.9 / Math.max(box.w, box.h)
+
+/**
+ * The camera moves the demo asks for. A beat with `zoom` is one shot per thing it touches, in order: each click or field
+ * as the cursor gets to it, then the result, which is its `look`s, or else what its checks found. One box round all of
+ * them would be centred on the empty space between a button on the left and the panel it opens on the right.
+ */
+export function zooms(scenes, { viewport, navigations = [] }, log = () => {}) {
+  const share = (box, kind) => {
+    const x = clamp(box.x / viewport.width, 0, 0.98)
+    const y = clamp(box.y / viewport.height, 0, 0.98)
+    const right = clamp((box.x + box.width) / viewport.width, x + 0.01, 1)
+    return { x, y, w: Math.min(right - x, kind === 'type' ? TYPED_SHARE : 1), h: clamp((box.y + box.height) / viewport.height, y + 0.01, 1) - y }
+  }
+  return scenes.flatMap(({ beats }) => {
+    const shots = []
+    // When the page moved under the camera. A new page is logged once the next step is done, so it counts from the end of the click that opened it.
+    const played = beats.flatMap((b) => b.played.actions)
+    const opened = navigations.flatMap(({ atMs }) => played.findLast((a) => WATCHED.has(a.kind) && a.endMs <= atMs && atMs <= (played[played.indexOf(a) + 1]?.endMs ?? a.endMs) + 100)?.endMs ?? [])
+    const moved = played.filter((a) => PAGE_MOVES.has(a.kind)).map((a) => a.startMs - 200).concat(opened)
+    for (const { zoom, do: steps = [], played } of beats) {
+      if (!zoom) continue
+      const asked = typeof zoom === 'number' ? zoom : null
+      const own = []
+      let free = played.startMs
+      for (const a of played.actions) {
+        if (WATCHED.has(a.kind) && a.box?.width) own.push({ fromMs: Math.max(free, a.startMs - LEAD_MS), box: share(a.box, a.kind), scale: steps[a.n - 1]?.scale ?? asked, what: a.target })
+        if (PAGE_MOVES.has(a.kind) || a.kind.startsWith('waitFor')) free = a.endMs
+      }
+      const seen = played.checks.filter((c) => c.box?.width)
+      if (seen.length && !played.actions.some((a) => a.kind === 'look')) {
+        own.push({ fromMs: Math.max(free, played.actions.at(-1)?.endMs ?? 0), box: seen.map((c) => share(c.box)).reduce(unionOf), scale: asked, what: seen.map((c) => c.label).join(', ') })
+      }
+      own.forEach((s, i) => { s.toMs = own[i + 1]?.fromMs ?? played.endMs })
+      for (const shot of own) {
+        const fits = fitOf(shot.box)
+        if (fits < LEAST) {
+          log(`Beat ${played.n}: "${shot.what}" is too wide to zoom on, so it stays wide. Use look on something smaller`)
+          continue
+        }
+        const scale = Math.min(shot.scale ?? clamp(0.45 / Math.max(shot.box.w, shot.box.h), USUAL, MOST), fits)
+        const last = shots.at(-1)
+        const still = last && shot.fromMs - last.toMs <= PAN_MS && !moved.some((ms) => ms >= last.fromMs && ms <= shot.fromMs)
+        const both = still ? unionOf(last.box, shot.box) : null
+        // Side by side already: the camera holds still instead of nudging over. Too short to settle: go straight to the next.
+        if (both && fitOf(both) >= Math.max(scale, last.scale)) Object.assign(last, { box: both, scale: Math.max(scale, last.scale), toMs: shot.toMs, what: `${last.what}, ${shot.what}` })
+        else if (still && last.toMs - last.fromMs < SHOT_MS) Object.assign(last, { ...shot, scale, fromMs: last.fromMs })
+        else {
+          if (still) last.toMs = shot.fromMs
+          shots.push({ ...shot, scale })
+        }
+      }
+    }
+    // Wide before the page moves.
+    for (const s of shots) s.toMs = Math.min(s.toMs, ...moved.filter((ms) => ms > s.fromMs))
+    return shots
+      .filter((s) => s.toMs - s.fromMs >= SHOT_MS)
+      .map((s) => ({ fromMs: Math.round(s.fromMs), toMs: Math.round(s.toMs), scale: Number(s.scale.toFixed(2)), target: { kind: 'box', box: s.box }, what: s.what }))
+  })
 }
 
-async function setCamera(api, sourceId, demo, beats, log) {
+async function setCamera(api, sourceId, demo, shots, log) {
   if (demo.camera === 'follow') {
     await api('screen/camera', { sourceId, on: true })
     return log('Camera: Takt follows the clicks and typing')
   }
-  if (!beats.length) return
-  let view = await api('screen/camera', { sourceId, on: true, beats })
+  if (!shots.length) return
+  const beats = shots.map(({ what: _what, ...beat }) => beat)
+  let view = await api('screen/camera', { sourceId, on: true, style: 'lock', beats })
   for (const end = Date.now() + 180_000; view.finding && Date.now() < end; await sleep(3000)) view = await api('screen/camera', { sourceId })
   // Takt plans zooms of its own around these; the demo keeps only the ones it asked for.
   const drop = view.beats.filter((b) => b.by === 'auto').map((b) => b.fromMs)
   if (drop.length) view = await api('screen/camera', { sourceId, drop })
   log(`Camera: ${view.beats.length} zooms${view.finding ? ' (Takt is still studying the recording and may add its own: look at them)' : ''}`)
+  for (const s of shots) log(`  ${(s.fromMs / 1000).toFixed(1)}–${(s.toMs / 1000).toFixed(1)} s at ${s.scale}×: ${s.what}`)
 }
 
 async function addMusic(api, music, totalMs) {
@@ -141,18 +200,19 @@ export async function lay(demo, bundle, { taktHome, log = console.log } = {}) {
   }
   log(`Laid out ${scenes.filter((s) => 'graphic' in s.scene).length} generated scenes, ${scenes.filter((s) => 'screen' in s.scene).length} screen scenes and ${shown} graphics over them`)
   if (demo.frame) await api('screen/style', { sourceId, look: { padding: 0.05, radius: 0.02, shadow: true, ...(typeof demo.frame === 'string' ? { background: demo.frame } : demo.frame) } })
-  await setCamera(api, sourceId, demo, zooms(scenes, events.viewport, log), log)
+  const shots = zooms(scenes, events, log)
+  await setCamera(api, sourceId, demo, shots, log)
   if (demo.music) state.clips = await addMusic(api, demo.music, events.durationMs)
   save()
 
   const { errors = [] } = await api('preview/errors')
   if (errors.length) throw new Error(`A scene has errors: ${errors.map((e) => `${e.sceneId ?? ''} ${e.message}`).join('; ')}`)
-  return { api, window, project, scenes, events }
+  return { api, window, project, scenes, events, shots: demo.camera === 'follow' ? [] : shots }
 }
 
-/** One picture of the whole demo: each generated scene once it has built and as it holds, each screen beat as it ends. */
-export async function sheet({ api, scenes }) {
-  const times = scenes.flatMap(({ scene, startMs, durationMs: ms, beats }) => ('graphic' in scene ? [startMs + ms * 0.35, startMs + ms * 0.8] : beats.map((b) => b.played.endMs - 400)))
+/** One picture of the whole demo: each generated scene once it has built and as it holds, each screen beat as it ends and each zoom as it holds. */
+export async function sheet({ api, scenes, shots }) {
+  const times = scenes.flatMap(({ scene, startMs, durationMs: ms, beats }) => ('graphic' in scene ? [startMs + ms * 0.35, startMs + ms * 0.8] : beats.map((b) => b.played.endMs - 400))).concat(shots.map((s) => (s.fromMs + s.toMs) / 2)).sort((a, b) => a - b)
   const step = Math.ceil(times.length / 24)
   const { image } = await api('frame/contact-sheet', { timesMs: times.filter((_, i) => i % step === 0).map(Math.round) })
   return image.path

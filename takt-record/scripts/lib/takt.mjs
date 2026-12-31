@@ -289,40 +289,41 @@ async function handOff(bundle, events, window, name, { render, tighten = true, l
 }
 
 /**
- * Takt writes a render to <exports root>/<project name>/ and its API takes no folder, so every repo's takes would sit
- * side by side with the user's other projects. Moves the video (and its .srt) to <exports root>/<repo>/<branch or
- * PR>/ instead, and removes Takt's folder once it is empty. A render from Takt's own Render tab still goes to Takt's
- * folder.
+ * Takt writes a render to <exports root>/<project name>/export-<time>.mp4 and its API takes no folder, so every repo's
+ * takes would sit side by side with the user's other projects, in folders with spaces in their names. Moves the video
+ * (and its .srt) to <exports root>/<repo>/<take>/<take>-<time>.mp4 instead, with no spaces, and removes Takt's folder
+ * once it is empty. The time stays in the name so a new render never replaces an earlier one. Outside a repo there is
+ * no <repo> folder. A render from Takt's own Render tab still goes to Takt's folder.
  */
 export function fileUnderRepo(video, repo, name, log = () => {}) {
-  if (!video || !repo) return video
-  const take = name.startsWith(`${repo} `) || name.startsWith(`${repo}:`) ? name.slice(repo.length).replace(/^[\s:]+/, '') : name
-  const dir = join(dirname(dirname(video)), folderName(repo), folderName(take))
-  if (dirname(video) === dir) return video
-  mkdirSync(dir, { recursive: true })
+  if (!video) return video
+  const inRepo = repo && (name.startsWith(`${repo} `) || name.startsWith(`${repo}:`))
+  const take = pathName(inRepo ? name.slice(repo.length) : name).toLowerCase()
   const from = dirname(video)
+  const dir = join(dirname(from), ...(repo ? [pathName(repo)] : []), take)
+  if (from === dir) return video
+  mkdirSync(dir, { recursive: true })
   const stem = basename(video, extname(video))
+  const filed = `${take}-${stem.replace(/^export-/, '')}`
   for (const file of readdirSync(from)) {
-    if (file === basename(video) || file.startsWith(`${stem}.`)) renameSync(join(from, file), join(dir, file))
+    if (file === basename(video) || file.startsWith(`${stem}.`)) renameSync(join(from, file), join(dir, filed + file.slice(stem.length)))
   }
   try {
     rmdirSync(from)
   } catch {}
   log(`Filed it under ${dir}`)
-  return join(dir, basename(video))
+  return join(dir, filed + extname(video))
 }
 
-/** A name as one folder name, the way Takt makes its export folders (exports.ts exportFolderName). */
-function folderName(name) {
+/** A name as one folder or file name with no spaces: letters and digits of any script, dots, underscores and hyphens. */
+function pathName(name) {
   return (
     String(name)
-      // eslint-disable-next-line no-control-regex
-      .replace(/[/\\:\u0000-\u001f\u007f]+/g, '-')
-      .replace(/\s+/g, ' ')
-      .replace(/^[.\s-]+/, '')
-      .trim()
-      .slice(0, 100)
-      .trim() || 'Untitled'
+      .normalize('NFC')
+      .replace(/[^\p{L}\p{M}\p{N}._]+/gu, '-')
+      .replace(/^[.-]+/, '')
+      .slice(0, 80)
+      .replace(/[.-]+$/, '') || 'untitled'
   )
 }
 

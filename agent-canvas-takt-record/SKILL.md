@@ -72,7 +72,7 @@ With the AgentCanvas MCP server connected, `video_open`, `video_list` and `video
 
 ## How the Video tile treats the file
 
-- It plays the file where Takt wrote it (`~/Movies/Takt/<repo>/<pr or branch>/export-<time>.mp4`). Nothing is copied.
+- It plays the file where Takt wrote it (`~/Movies/Takt/<repo>/<pr or branch>/<same name>-<time>.mp4`). Nothing is copied.
 - Closing or removing the tile never deletes the video. Never move the video or its bundle afterwards: the tile and
   Takt both read them in place.
 - A tile shows a still frame until someone focuses it, so adding one costs the canvas no video decoding.
