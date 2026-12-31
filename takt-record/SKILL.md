@@ -234,7 +234,7 @@ visited, and `sections`: where before and with this PR start and end, their bran
 `<repo>` is the main checkout's folder name, also from a worktree. Takt keeps reading the recording from the bundle,
 so never move a bundle.
 
-The rendered video goes to `~/Movies/Takt/<repo>/<pr-N title or branch>/export-<time>.mp4` (with its `.srt`):
+The rendered video goes to `~/Movies/Takt/<repo>/<pr-N-title or branch>/<same name>-<time>.mp4` (with its `.srt`):
 Takt writes it to `~/Movies/Takt/<project name>/` and `send` moves it there, so each repo's videos sit apart from
 other projects'. A render started from Takt's own Render tab stays in Takt's folder.
 

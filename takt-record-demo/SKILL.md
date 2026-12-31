@@ -118,7 +118,7 @@ project in Takt, make further changes there instead. If the project holds scenes
 asks for another `project` name.
 
 The recording goes to `~/Movies/Takt QA/<repo>/demo-<name>/<time>/` and the video to
-`~/Movies/Takt/<repo>/<project name>/`. Beside `demo.json` it keeps `<name>-voice/` (the spoken lines) and
+`~/Movies/Takt/<repo>/<project-name>/<project-name>-<time>.mp4`, with no spaces. Beside `demo.json` it keeps `<name>-voice/` (the spoken lines) and
 `<name>-takt.json` (what it made in Takt).
 
 ## Targets that have tripped a take
