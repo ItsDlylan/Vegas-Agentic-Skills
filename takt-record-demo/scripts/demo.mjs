@@ -10,7 +10,7 @@
  *
  * Options: --takt-home <dir>  --no-render (stop at the picture of every scene)  --headed
  */
-import { spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -32,13 +32,14 @@ function parse(argv) {
   return opts
 }
 
-/** Runs the takt-record recorder on the demo's take. */
-function recorder(command, demo, args, opts, voiced) {
+/** Runs the takt-record recorder on the demo's take. Not spawnSync: that stops this process from seeing Takt close an idle connection, and the next call to Takt then fails on it. */
+async function recorder(command, demo, args, opts, voiced) {
   // Beside the demo file, so an upload's path is relative to the file the author wrote.
   const file = join(demo.dir, `.${demo.name}-take.json`)
   try {
     writeFileSync(file, JSON.stringify(takeOf(demo, { voiced }), null, 2))
-    return spawnSync(process.execPath, [RECORDER, command, file, ...args, ...(opts.headed ? ['--headed'] : [])], { stdio: 'inherit' }).status ?? 1
+    const child = spawn(process.execPath, [RECORDER, command, file, ...args, ...(opts.headed ? ['--headed'] : [])], { stdio: 'inherit' })
+    return await new Promise((done, fail) => child.on('error', fail).on('close', (code) => done(code ?? 1)))
   } finally {
     rmSync(file, { force: true })
   }
@@ -101,8 +102,11 @@ async function main() {
       const stamp = new Date().toISOString().slice(0, 19).replace('T', ' ').replace(/:/g, '.')
       const bundle = join(homedir(), 'Movies', 'Takt QA', git?.repo ?? 'web', `demo-${demo.name}`, stamp)
       mkdirSync(bundle, { recursive: true })
-      const status = recorder('record', demo, ['--out', bundle], opts, true)
+      const status = await recorder('record', demo, ['--out', bundle], opts, true)
       if (status) throw new Error('A step or check failed on camera, so nothing went to Takt. Fix it, reset the app, and run again.')
+      // Kept before the hand-off, so `lay` can pick this recording up when Takt could not be reached.
+      const state = existsSync(demo.stateFile) ? JSON.parse(readFileSync(demo.stateFile, 'utf8')) : { projectDir: null, scenes: [], clips: [] }
+      writeFileSync(demo.stateFile, `${JSON.stringify({ ...state, bundle }, null, 2)}\n`)
       return finish(demo, bundle, opts)
     }
     case 'lay': {

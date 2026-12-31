@@ -28,7 +28,7 @@ import { overlaySource } from './lib/overlay.mjs'
 import { noteDone, notes, projectName, send } from './lib/takt.mjs'
 import { clock, ffmpegTools, gitInfo, lower, prInfo, sleep, slug, tryRun } from './lib/util.mjs'
 
-const VERBS = ['goto', 'click', 'rightClick', 'drag', 'hover', 'type', 'select', 'upload', 'press', 'scroll', 'wait', 'waitFor', 'waitForUrl', 'js']
+const VERBS = ['goto', 'click', 'rightClick', 'drag', 'hover', 'look', 'type', 'select', 'upload', 'press', 'scroll', 'wait', 'waitFor', 'waitForUrl', 'js']
 const CHECKS = ['see', 'notSee', 'url', 'value', 'text', 'count', 'js']
 /** Dev toolbars nobody needs to see in a QA video. Error overlays stay: they are findings. */
 const DEFAULT_HIDE = ['.phpdebugbar', '.sf-toolbar', 'astro-dev-toolbar']
@@ -202,6 +202,8 @@ async function act(driver, a, base) {
       return driver.drag(a.drag, a)
     case 'hover':
       return driver.hover(a.hover)
+    case 'look':
+      return driver.reveal(a.look)
     case 'type':
       return driver.type(a.type, a.text, { clear: a.clear === true })
     case 'select':

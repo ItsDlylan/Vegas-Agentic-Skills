@@ -110,7 +110,7 @@ Run it from the repo of the change: the bundle and the Takt project are named af
 its label, aria-label or placeholder; a required field's trailing `*` is ignored), or any CSS selector. Prefer text and
 label: they read like the UI and survive refactors.
 
-**Actions:** `{ "click": t }`, `{ "hover": t }`, `{ "type": t, "text": "…", "clear": true }`,
+**Actions:** `{ "click": t }`, `{ "hover": t }`, `{ "look": t }` (brings it into view with the cursor left alone; takt-record-demo's camera goes to it), `{ "type": t, "text": "…", "clear": true }`,
 `{ "select": t, "option": "…" }` (a dropdown, by the option's words: its own menu never shows in a recording, so the
 cursor presses it and the option is picked), `{ "upload": t, "file": "deals.csv" }` (`t` is the button that opens the
 file picker, not the hidden file input; the path is absolute or relative to the take; the system's picker never shows,

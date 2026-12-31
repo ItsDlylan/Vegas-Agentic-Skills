@@ -39,6 +39,7 @@ Run it from the product's repo, which decides the folder the video goes in.
 7. **`voice`**, then read what was not heard. A homophone or a name is fine. A missing word is not: Takt's voice
    sometimes drops the last word of a clause. Reword the line or give that beat a `"seed": 2`, and run `voice` again.
 8. **`run`**. If a step or a check fails on camera, it stops before Takt. A demo never shows a failure.
+   If Takt could not be reached after the recording, `lay` picks that recording up; there is no need to record again.
 9. **Look before you report.** Read the "Every scene" picture: text cut off, a graphic over the thing it names, a zoom
    that hides what matters, a half-loaded page. Read the last frame. Fix `demo.json`, then use `lay` when only
    graphics, zooms, colours or music changed, `run` when a line, its order or the app's steps did.
@@ -76,9 +77,16 @@ Run it from the product's repo, which decides the folder the video goes in.
 **A screen scene:** `{ "screen": "its name", "beats": [...] }`. A beat has takt-record's `say`, `do`, `check` and
 `holdMs`, and also:
 
-- `zoom`: `true` closes in on everything the beat's actions and checks touch; a number (1.25 to 2.2) sets how close.
-  It never cuts off what the beat touches: a heading as wide as the page keeps the beat wide, so point the check at
-  something small. Use it where the viewer must read something small, and leave the beats between wide.
+- `zoom`: the camera goes to each thing the beat touches, in order: every click, hover and field as the cursor gets
+  there, then what the checks found. A number (1.25 to 2.2) sets how close. It pans between shots close in time and
+  goes wide before the page scrolls or changes. Leave the beat that opens a page wide, so the viewer sees where they
+  are, and zoom on the next one.
+- `{ "look": "text=Staff", "at": "on Staff" }` in `do` points the camera at something without moving the cursor, as that
+  phrase is said (`"scale"` sets how close). Use it when the thing to read is not what was clicked. With a `look`, the
+  checks no longer aim the camera, so they can be about anything.
+- After `run`, read the camera list it prints (time, how close, at what) against the lines, and look at each zoom in the
+  "Every scene" picture: what the line names is in the frame and readable. "Too wide to zoom on" means the target is as
+  wide as the page: `look` at something smaller.
 - `show`: Takt graphics over the recording: `[{ "kind": "callout", "title": "Shipping charged once", "at": "shipping once" }]`.
   Kinds: `callout`, `keyword`, `name-tag`, `stat`, `badge`, `code`, `terminal`, `bars`, `versus`, `receipt`, `split`,
   `trend`, with the fields of Takt's `storyboard_graphic_add`.
@@ -127,6 +135,8 @@ The recording goes to `~/Movies/Takt QA/<repo>/demo-<name>/<time>/` and the vide
 - Targets are `querySelectorAll` selectors, so `>>` and `:has-text()` don't work. Use `text=` to pick by words.
 - A custom dropdown (a button with `aria-haspopup="listbox"`) is not a `select`: click it, then click the option's
   `text=`. In a searchable one, type, `waitFor` the option, then click it.
+- `text=` compares all the words of the element, hidden ones too: a name beside an avatar may read "JJ Jimmy Johnson". Use a
+  pattern, `text=/Jimmy Johnson$/`.
 - When the feature queues a job, run the project's queue worker during the run and stop it by its process id after.
 
 ## Needs
