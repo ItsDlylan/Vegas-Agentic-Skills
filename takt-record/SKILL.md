@@ -41,7 +41,7 @@ Run it from the repo of the change: the bundle and the Takt project are named af
    limitation the base branch doesn't have (say so: maybe the PR isn't needed). Never weaken a check to make it pass.
 6. **Run.** Exit 1 means a check failed on camera. The video still renders and shows the ✗: report it, do not hide it.
 7. **Tell the user** the video path, the Takt project name, and the checks line (it splits before and with this PR).
-   Their Takt window shows the project.
+   Takt shows a notice that opens the project. An older Takt shows none: they open it from Home.
 8. **Notes.** When the user says they left notes, run `notes`: each comes with the beat, the page URL, the last thing
    done and what each drawn mark was on. Fix them, `note-done` each with one sentence, then take again.
 
@@ -207,8 +207,9 @@ Takt (API version 5 and later) keeps the line itself. `send`, `notes` and `note-
 background and name it on every call, so several agents hand off at the same time. A render waits its turn in Takt's
 render line and `send` prints "Waiting in Takt's render line, place N" with the estimated start. The user sees the
 line under File → Queue… in Takt and can move a render to the front or take it out. A render they stopped or removed
-comes back `cancelled` with a message that says so: tell the user, do not send it again. When the hand-off is done,
-`send` shows the project in Takt's window.
+comes back `cancelled` with a message that says so: tell the user, do not send it again. The window is never
+switched: when the hand-off is done, Takt shows a notice that names the project and opens it on click. Before API
+version 10 there is no notice, and `send` says to open the project from Takt's Home.
 
 Against an older Takt the API works on the project open in its window, so hand-offs go one at a time: these commands
 take that Takt's lock (`~/Movies/Takt QA/.locks/`) and print "Waiting for Takt: it is handing off ..." while another

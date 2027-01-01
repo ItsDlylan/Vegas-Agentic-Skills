@@ -29,15 +29,22 @@ export function endpoint({ taktHome } = {}) {
 
 const lockDir = (ep) => join(homedir(), 'Movies', 'Takt QA', '.locks', `takt-${createHash('sha1').update(ep.file).digest('hex').slice(0, 12)}`)
 
+/** From this API version project/open without `focus` leaves the window alone and puts a notice in it. Before, it switched it. */
+const NOTICE_API_VERSION = 10
+
 /**
- * After a hand-off made in the background, shows the take's project in Takt's window, where the user watches it and
- * draws notes. It leaves the window alone while an agent that works through the window (an older script) holds the lock.
+ * After a hand-off made in the background, has Takt show a notice that names the take's project and opens it on click.
+ * The window is never switched. The notice comes only from an open that leaves `focus` out: `focus: false` shows none.
  */
-async function showInWindow(ep, api, name, log) {
-  const lock = lockDir(ep)
-  const holder = existsSync(lock) ? lockHolder(lock, join(lock, 'owner.json'), 90 * 60_000) : null
-  if (holder) return log(`Takt's window is in use by "${holder.label}": open "${name}" from Takt's Home to watch it`)
-  await api('project/open', { name, create: false }).catch((err) => log(`Could not show "${name}" in Takt's window (${err.message}): open it from Takt's Home`))
+async function noticeInWindow(api, name, log) {
+  const fromHome = `Open "${name}" from Takt's Home to watch it`
+  try {
+    if (Number((await api('status')).app?.apiVersion) < NOTICE_API_VERSION) return log(fromHome)
+    const opened = await api('project/open', { name, create: false })
+    log(opened.focused ? `Takt's window shows "${name}"` : `Takt's window shows a notice that opens "${name}"`)
+  } catch (err) {
+    log(`${fromHome} (Takt could not show a notice: ${err.message})`)
+  }
 }
 
 /** From this API version Takt keeps the line itself: renders wait their turn in Takt, and every call names its project. */
@@ -215,7 +222,7 @@ export async function send(bundle, { taktHome, render = true, tighten = true, lo
   const name = projectName(events)
   return holdingTakt(ep, name, log, async (background = false) => {
     const handoff = await handOff(bundle, events, client(ep), name, { render, tighten, log, background })
-    if (background) await showInWindow(ep, client(ep), name, log)
+    if (background) await noticeInWindow(client(ep), name, log)
     return handoff
   })
 }
